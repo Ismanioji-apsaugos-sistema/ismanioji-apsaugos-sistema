@@ -6,7 +6,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 |---|---|---|---|---|---|---|
 | T00 | Env + base project + web smoke test | sonnet / medium | none | done | d360253 | 2026-11-27 |
 | T01 | Peripheral bring-up + card UIDs | sonnet / medium | none | done | af34c0a | 2026-11-27 |
-| T02 | LiDAR chip + UART driver | opus / high | full | built | c178af1 | 2026-11-28 |
+| T02 | LiDAR chip + UART driver | opus / high | full | built | dfe1437 | 2026-11-28 |
 | T03 | State machine + host tests | sonnet / high | full | todo | | |
 | T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | todo | | |
 | T05 | Card store + event log | sonnet / medium | lite | todo | | |
