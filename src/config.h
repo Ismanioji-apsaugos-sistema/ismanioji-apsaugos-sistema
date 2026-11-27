@@ -16,3 +16,14 @@
 #define TOKEN_TTL_S 300
 #define WIFI_SSID "Wokwi-GUEST"
 #define WIFI_CHANNEL 6
+
+struct SeedCard {
+    const char* label;
+    const char* uid;
+};
+
+// Filled from the UID table in PROGRESS.md (Wokwi's preset MFRC522 cards).
+inline const SeedCard SEED_CARDS[] = {
+    {"Alice", "01020304"},
+    {"Bob", "AABBCCDD"},
+};
