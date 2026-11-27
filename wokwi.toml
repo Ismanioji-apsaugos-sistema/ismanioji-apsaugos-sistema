@@ -1,9 +1,12 @@
 [wokwi]
 version = 1
-elf = ".pio/build/esp32/firmware.elf"
-firmware = ".pio/build/esp32/firmware.bin"
+firmware = '.pio/build/esp32-s3/firmware.bin'
+elf = '.pio/build/esp32-s3/firmware.elf'
 
-# Forward http://localhost:8180 to port 80 on the simulated ESP32:
+# Serial over TCP fallback
+rfc2217ServerPort = 4000
+
+# Web UI: http://localhost:8180 -> port 80 on the simulated ESP32
 [[net.forward]]
 from = "localhost:8180"
 to = "target:80"
