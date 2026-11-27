@@ -1,34 +1,16 @@
-//
-// A simple server implementation showing how to:
-//  * serve static messages
-//  * read GET and POST parameters
-//  * handle missing pages / 404s
-//
-
 #include <Arduino.h>
-#ifdef ESP32
 #include <WiFi.h>
 #include <WebServer.h>
-#elif defined(ESP8266)
-#include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>
-#endif
 
-#ifdef ESP32
 WebServer server(80);
-#elif defined(ESP8266)
-ESP8266WebServer server(80);
-#endif
 
-const int LED1 = 26;
-const int LED2 = 27;
+const int LED1 = 2;
+const int LED2 = 3;
 
 bool led1State = false;
 bool led2State = false;
 
-// Note: Wokwi uses a special WiFi network called Wokwi-GUEST (no password).
-// This virtual network provides internet access to the simulated ESP32.
-// To learn more: https://docs.wokwi.com/guides/esp32-wifi#connecting-to-the-wifi
+// Wokwi-GUEST is the simulator's virtual WiFi network (no password).
 const char* ssid = "Wokwi-GUEST";
 const char* password = "";
 const int WIFI_CHANNEL = 6; // Speeds up the connection in Wokwi
@@ -48,7 +30,7 @@ String createHtml() {
           <style>
             html { font-family: sans-serif; text-align: center; }
             body { display: inline-flex; flex-direction: column; }
-            h1 { margin-bottom: 1.2em; } 
+            h1 { margin-bottom: 1.2em; }
             h2 { margin: 0; }
             div { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; grid-auto-flow: column; grid-gap: 1em; }
             .btn { background-color: #5B5; border: none; color: #fff; padding: 0.5em 1em;
@@ -56,7 +38,7 @@ String createHtml() {
             .btn.OFF { background-color: #333; }
           </style>
         </head>
-              
+
         <body>
           <h1>ESP32 Web Server</h1>
           <div>
@@ -74,7 +56,6 @@ String createHtml() {
 }
 
 void setup() {
-
     Serial.begin(115200);
     pinMode(LED1, OUTPUT);
     pinMode(LED2, OUTPUT);
@@ -113,7 +94,6 @@ void setup() {
         server.send(200, "text/html", createHtml());
     });
 
-    // Send a GET request to <IP>/get?message=<message>
     server.on("/get", HTTP_GET, []() {
         String message = server.hasArg(PARAM_MESSAGE)
             ? server.arg(PARAM_MESSAGE)
@@ -121,7 +101,6 @@ void setup() {
         server.send(200, "text/plain", "Hello, GET: " + message);
     });
 
-    // Send a POST request to <IP>/post with a form field message set to <message>
     server.on("/post", HTTP_POST, [](){
         String message = server.hasArg(PARAM_MESSAGE)
             ? server.arg(PARAM_MESSAGE)
