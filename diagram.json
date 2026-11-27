@@ -7,7 +7,8 @@
     { "type": "board-mfrc522", "id": "rfid1", "top": -140, "left": 220, "attrs": {} },
     { "type": "board-ssd1306", "id": "oled1", "top": 160, "left": 230, "attrs": { "i2cAddress": "0x3c" } },
     { "type": "wokwi-led-ring", "id": "ring1", "top": 260, "left": -120, "attrs": { "pixels": "16" } },
-    { "type": "wokwi-buzzer", "id": "bz1", "top": 200, "left": -260, "attrs": { "volume": "0.1" } }
+    { "type": "wokwi-buzzer", "id": "bz1", "top": 200, "left": -260, "attrs": { "volume": "0.1" } },
+    { "type": "chip-tf-luna-sim", "id": "lidar1", "top": -160, "left": -220, "attrs": {} }
   ],
   "connections": [
     ["esp:TX", "$serialMonitor:RX", "", []],
@@ -31,7 +32,12 @@
     ["ring1:DIN", "esp:18", "green", []],
 
     ["bz1:1", "esp:GND.1", "black", []],
-    ["bz1:2", "esp:17", "red", []]
+    ["bz1:2", "esp:17", "red", []],
+
+    ["lidar1:VCC", "esp:5V", "red", []],
+    ["lidar1:GND", "esp:GND.1", "black", []],
+    ["lidar1:TX", "esp:6", "green", []],
+    ["lidar1:RX", "esp:7", "blue", []]
   ],
   "dependencies": {}
 }

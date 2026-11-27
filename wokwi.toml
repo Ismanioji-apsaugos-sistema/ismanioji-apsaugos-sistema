@@ -6,6 +6,11 @@ elf = '.pio/build/esp32-s3/firmware.elf'
 # Serial over TCP fallback
 rfc2217ServerPort = 4000
 
+# Custom chip: TF-Luna-style UART LiDAR (chips/tf-luna-sim.chip.c)
+[[chip]]
+name = 'tf-luna-sim'
+binary = 'chips/tf-luna-sim.chip.wasm'
+
 # Web UI: http://localhost:8180 -> port 80 on the simulated ESP32
 [[net.forward]]
 from = "localhost:8180"

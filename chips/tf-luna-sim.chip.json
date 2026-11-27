@@ -1,0 +1,39 @@
+{
+  "name": "tf-luna-sim",
+  "author": "university security-system demo",
+  "pins": ["VCC", "GND", "TX", "RX"],
+  "controls": [
+    {
+      "id": "distance",
+      "label": "Distance (cm)",
+      "type": "range",
+      "min": 0,
+      "max": 900,
+      "step": 1
+    },
+    {
+      "id": "strength",
+      "label": "Signal strength",
+      "type": "range",
+      "min": 0,
+      "max": 5000,
+      "step": 10
+    },
+    {
+      "id": "noise",
+      "label": "Noise (+/- cm)",
+      "type": "range",
+      "min": 0,
+      "max": 50,
+      "step": 1
+    },
+    {
+      "id": "fault",
+      "label": "Fault (no frames)",
+      "type": "range",
+      "min": 0,
+      "max": 1,
+      "step": 1
+    }
+  ]
+}

@@ -3,19 +3,26 @@
 
 #include "config.h"
 #include "feedback.h"
-#include "nfc_reader.h"
+#include "range_sensor.h"
+
+#ifdef RANGE_SENSOR_HCSR04
+#include "hcsr04.h"
+Hcsr04 range;
+#else
+#include "lidar_uart.h"
+LidarUart range;
+#endif
 
 Feedback feedback;
-NfcReader nfc;
 
-uint32_t lastCycleAt = 0;
-uint8_t cycleStep = 0;
+RangeSample sample = {0, 0, false, 0};
+uint32_t lastPrintAt = 0;
 
 void setup() {
     Serial.begin(115200);
 
     feedback.begin();
-    nfc.begin();
+    range.begin();
 
     Serial.print("Connecting to WiFi... ");
     WiFi.mode(WIFI_STA);
@@ -27,34 +34,31 @@ void setup() {
         Serial.println(WiFi.localIP());
     }
 
-    Serial.println("[BOOT] alarm v0.1 peripheral test");
+    Serial.println("[BOOT] alarm v0.1 range test");
 }
 
 void loop() {
-    // Throwaway peripheral exercise: cycle ring/oled/buzzer every 2s so a
-    // human can visually confirm each peripheral in the simulator.
-    uint32_t now = millis();
-    if (now - lastCycleAt >= 2000) {
-        lastCycleAt = now;
-        switch (cycleStep) {
-            case 0:
-                feedback.oledShow("CYCLE 0", "ring=green", "");
-                feedback.ringFill(0x00FF00);
-                break;
-            case 1:
-                feedback.oledShow("CYCLE 1", "ring=amber", "");
-                feedback.ringProgress(0.5f, 0xFFA500);
-                break;
-            case 2:
-                feedback.oledShow("CYCLE 2", "buzzer=1kHz", "");
-                feedback.buzzerTone(1000, 200);
-                break;
-        }
-        cycleStep = (cycleStep + 1) % 3;
+    // Throwaway harness for T02: report what the range sensor sees until the
+    // state machine (T03) and the real integration (T04) take over.
+    range.poll(sample);
+
+    if (range.takeFaultEvent()) {
+        Serial.println("[SENSOR] ok=false reason=sensor_fault");
     }
 
-    Uid uid;
-    if (nfc.poll(uid)) {
-        feedback.buzzerTone(2000, 100);
+    uint32_t now = millis();
+    if (now - lastPrintAt >= 500) {
+        lastPrintAt = now;
+
+        if (range.sensorOk()) {
+            Serial.printf("[RANGE] cm=%u strength=%u valid=%s\n", sample.cm, sample.strength,
+                          sample.valid ? "true" : "false");
+        } else {
+            Serial.println("[RANGE] cm=0 strength=0 valid=false");
+        }
+
+        char line[24];
+        snprintf(line, sizeof(line), "cm=%u", range.sensorOk() ? sample.cm : 0);
+        feedback.oledShow("RANGE TEST", line, range.sensorOk() ? "sensor ok" : "sensor fault");
     }
 }

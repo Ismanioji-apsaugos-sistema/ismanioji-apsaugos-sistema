@@ -8,4 +8,6 @@
 .vscode/
 *.vcd
 *.wasm
+# downloaded by `wokwi-cli chip compile`
+chips/wokwi-api.h
 flake.lock

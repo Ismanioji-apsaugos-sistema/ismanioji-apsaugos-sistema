@@ -1,0 +1,47 @@
+name: lidar
+version: 1
+author: university security-system demo
+
+steps:
+  - wait-serial: "[BOOT] alarm v0.1 range test"
+
+  # live slider: the printed distance follows the control
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 200
+  - wait-serial: "[RANGE] cm=200 strength=1000 valid=true"
+
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 80
+  - wait-serial: "[RANGE] cm=80 strength=1000 valid=true"
+
+  # noise jitters the distance and corrupts every 10th checksum: the driver
+  # must drop those frames and keep reporting
+  - set-control:
+      part-id: lidar1
+      name: noise
+      value: 20
+  - wait-serial: "strength=1000 valid=true"
+  - wait-serial: "strength=1000 valid=true"
+  - set-control:
+      part-id: lidar1
+      name: noise
+      value: 0
+
+  # below TRIP_MIN_CM the part reports strength 0, i.e. an invalid reading
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 5
+  - wait-serial: "[RANGE] cm=5 strength=0 valid=false"
+
+  # no frames at all: sensor_fault after the 500 ms timeout
+  - set-control:
+      part-id: lidar1
+      name: fault
+      value: 1
+  - wait-serial: "[SENSOR] ok=false reason=sensor_fault"
+  - wait-serial: "[RANGE] cm=0 strength=0 valid=false"

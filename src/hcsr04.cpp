@@ -1,0 +1,60 @@
+#include "hcsr04.h"
+
+Hcsr04::Hcsr04(int trig_pin, int echo_pin) : trig_pin_(trig_pin), echo_pin_(echo_pin) {}
+
+bool Hcsr04::begin() {
+    pinMode(trig_pin_, OUTPUT);
+    digitalWrite(trig_pin_, LOW);
+    pinMode(echo_pin_, INPUT);
+    last_ping_ms_ = 0;
+    last_echo_ms_ = millis();
+    sensor_ok_ = false;
+    fault_pending_ = false;
+    fault_logged_ = false;
+    return true;
+}
+
+bool Hcsr04::poll(RangeSample& out) {
+    uint32_t now = millis();
+    bool got_sample = false;
+
+    if ((uint32_t)(now - last_ping_ms_) >= HCSR04_PERIOD_MS) {
+        last_ping_ms_ = now;
+
+        // 10 us trigger pulse, then block until the echo returns. pulseIn is
+        // blocking, which is why the LiDAR is the default sensor.
+        digitalWrite(trig_pin_, HIGH);
+        delayMicroseconds(10);
+        digitalWrite(trig_pin_, LOW);
+
+        uint32_t echo_us = pulseIn(echo_pin_, HIGH, HCSR04_TIMEOUT_US);
+        if (echo_us > 0) {
+            last_echo_ms_ = millis();
+            sensor_ok_ = true;
+            fault_logged_ = false;
+
+            uint32_t cm = echo_us / 58;  // 343 m/s, round trip
+            out.cm = (uint16_t)(cm > 0xFFFF ? 0xFFFF : cm);
+            out.strength = 1000;  // no strength reading on this part
+            out.valid = out.cm >= 20 && out.cm <= 400;
+            out.ms = last_echo_ms_;
+            got_sample = true;
+        }
+    }
+
+    if ((uint32_t)(millis() - last_echo_ms_) > HCSR04_FAULT_MS) {
+        sensor_ok_ = false;
+        if (!fault_logged_) {
+            fault_pending_ = true;
+            fault_logged_ = true;
+        }
+    }
+
+    return got_sample;
+}
+
+bool Hcsr04::takeFaultEvent() {
+    bool pending = fault_pending_;
+    fault_pending_ = false;
+    return pending;
+}
