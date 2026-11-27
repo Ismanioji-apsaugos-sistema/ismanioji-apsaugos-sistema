@@ -37,4 +37,5 @@ Defined in `.claude/agents/`. Their answers are short digests, so always ask for
 - Host unit tests: `pio test -e native 2>&1 | tail -40`
 - Lint diagram: `wokwi-cli lint`
 - Headless sim: `wokwi-cli . --timeout 20000 --scenario test/scenarios/<name>.test.yaml 2>&1 | tail -40`
+  **Unavailable in this project** — free Wokwi plan, no CI token, so this always returns `API Error: Unauthorized`. Do not retry or hunt for a token. Write the scenario, lint/validate it, then ask the user to run the sim in the VS Code Wokwi simulator and paste the serial output. See "Environment constraints" in `PROGRESS.md`.
 - Dev shell: `nix develop` (first run: `wokwi-install`; needs `WOKWI_CLI_TOKEN`)

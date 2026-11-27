@@ -16,6 +16,11 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T09 | Hardening + README | sonnet / low | none | todo | | |
 | FINAL | Whole-project acceptance review | opus / high | n/a | todo | | |
 
+## Environment constraints (permanent — do not retry)
+- **Wokwi: free plan, VS Code simulator only.** There is NO `wok_...` CI token, so `wokwi-cli . --scenario ...` (headless sim) always fails with `API Error: Unauthorized`. `WOKWI_CLI_TOKEN` in `.envrc.local` is the VS Code extension's simulator license and cannot authorise the Simulation API.
+- Works offline / without a CI token: `pio run`, `pio test -e native`, `wokwi-cli lint`, `wokwi-cli chip compile`, and scenario YAML *validation* (the CLI validates steps before it connects, so a syntax check is still possible).
+- **Any check that needs a running simulation is the user's to do**, in the VS Code Wokwi simulator: start the sim, drive the controls/cards by hand, read the serial monitor. Write such scenarios anyway (they are the spec for T08 and for a future paid run) but mark them unverified, and ask the user for the serial output instead of trying to run them.
+
 ## Smoke test result (T00)
 `PASS`. User confirmed the simulated ESP32-S3 serves HTTP at localhost:8180 and the LED toggle worked (tested in VS Code Wokwi Simulator against the free license). The base example used a synchronous `WebServer`, not `ESPAsyncWebServer` (async failed for the user, so `src/main.cpp` uses `WebServer.h`, matching what's actually in `wokwi/esp32-async-web-server-example`'s `src/simple_server.ino` despite the repo's name).
 
