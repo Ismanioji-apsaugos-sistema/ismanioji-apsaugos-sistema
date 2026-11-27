@@ -8,14 +8,17 @@
 #include <Arduino.h>
 #ifdef ESP32
 #include <WiFi.h>
-#include <AsyncTCP.h>
+#include <WebServer.h>
 #elif defined(ESP8266)
 #include <ESP8266WiFi.h>
-#include <ESPAsyncTCP.h>
+#include <ESP8266WebServer.h>
 #endif
-#include <ESPAsyncWebServer.h>
 
-AsyncWebServer server(80);
+#ifdef ESP32
+WebServer server(80);
+#elif defined(ESP8266)
+ESP8266WebServer server(80);
+#endif
 
 const int LED1 = 26;
 const int LED2 = 27;
@@ -32,8 +35,8 @@ const int WIFI_CHANNEL = 6; // Speeds up the connection in Wokwi
 
 const char* PARAM_MESSAGE = "message";
 
-void notFound(AsyncWebServerRequest *request) {
-    request->send(404, "text/plain", "Not found");
+void notFound() {
+    server.send(404, "text/plain", "Not found");
 }
 
 String createHtml() {
@@ -88,48 +91,42 @@ void setup() {
     Serial.print("IP Address: ");
     Serial.println(WiFi.localIP());
 
-    server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
-        if(request->hasParam("toggle")) {
-            AsyncWebParameter* led = request->getParam("toggle");
+    server.on("/", HTTP_GET, [](){
+        if (server.hasArg("toggle")) {
+            String toggle = server.arg("toggle");
             Serial.print("Toggle LED #");
-            Serial.println(led->value());
-      
-            switch (led->value().toInt()) {
+            Serial.println(toggle);
+
+            switch (toggle.toInt()) {
                 case 1:
                     led1State = !led1State;
                     digitalWrite(LED1, led1State);
                     break;
-            
+
                 case 2:
                     led2State = !led2State;
                     digitalWrite(LED2, led2State);
                     break;
             }
         }
-  
-        request->send(200, "text/html", createHtml());
+
+        server.send(200, "text/html", createHtml());
     });
 
     // Send a GET request to <IP>/get?message=<message>
-    server.on("/get", HTTP_GET, [] (AsyncWebServerRequest *request) {
-        String message;
-        if (request->hasParam(PARAM_MESSAGE)) {
-            message = request->getParam(PARAM_MESSAGE)->value();
-        } else {
-            message = "No message sent";
-        }
-        request->send(200, "text/plain", "Hello, GET: " + message);
+    server.on("/get", HTTP_GET, []() {
+        String message = server.hasArg(PARAM_MESSAGE)
+            ? server.arg(PARAM_MESSAGE)
+            : "No message sent";
+        server.send(200, "text/plain", "Hello, GET: " + message);
     });
 
     // Send a POST request to <IP>/post with a form field message set to <message>
-    server.on("/post", HTTP_POST, [](AsyncWebServerRequest *request){
-        String message;
-        if (request->hasParam(PARAM_MESSAGE, true)) {
-            message = request->getParam(PARAM_MESSAGE, true)->value();
-        } else {
-            message = "No message sent";
-        }
-        request->send(200, "text/plain", "Hello, POST: " + message);
+    server.on("/post", HTTP_POST, [](){
+        String message = server.hasArg(PARAM_MESSAGE)
+            ? server.arg(PARAM_MESSAGE)
+            : "No message sent";
+        server.send(200, "text/plain", "Hello, POST: " + message);
     });
 
     server.onNotFound(notFound);
@@ -140,5 +137,6 @@ void setup() {
 }
 
 void loop() {
-    delay(100); // Speeds up the simulation in Wokwi
+    server.handleClient();
+    delay(10); // Speeds up the simulation in Wokwi
 }
