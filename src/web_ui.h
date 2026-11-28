@@ -37,6 +37,23 @@ ul#cardList li{display:flex;justify-content:space-between;align-items:center;pad
 #cardAdd input{flex:1}
 table{width:100%;border-collapse:collapse;font-size:.85em}
 th,td{text-align:left;padding:4px 6px;border-bottom:1px solid #8884}
+/* Scrollable log: a fixed-height box with a sticky header, so the page
+   itself stays short and older rows load on scroll instead of via a button.
+   `Canvas` (not a hex colour) so the sticky header stays opaque under both
+   halves of the `color-scheme: light dark` above. */
+#logBox{max-height:300px;overflow-y:auto;border:1px solid #8884;border-radius:8px}
+#logBox table{font-size:.8em}
+#logBox thead th{position:sticky;top:0;background:Canvas;z-index:1}
+#logBox td{vertical-align:top}
+#logHint{font-size:.78em;opacity:.7;margin:.3em 0 .5em}
+td.seq{opacity:.5;text-align:right;font-variant-numeric:tabular-nums}
+td.t{white-space:nowrap;font-variant-numeric:tabular-nums}
+td.ev{font-weight:600}
+td.detail{word-break:break-word}
+tr.ev-ok td.ev{color:#2ecc71}
+tr.ev-warn td.ev{color:#f39c12}
+tr.ev-bad td.ev{color:#c0392b}
+#logEnd{font-size:.78em;opacity:.6;text-align:center;padding:6px}
 form#settingsForm{display:flex;flex-direction:column;gap:8px}
 form#settingsForm label{display:flex;justify-content:space-between;gap:8px;font-size:.9em}
 input{padding:8px;border-radius:6px;border:1px solid #8884;font-size:1em}
@@ -66,11 +83,15 @@ dialog .row{display:flex;gap:8px;margin-top:10px}
 </div>
 
 <h2>Log</h2>
-<table>
-  <thead><tr><th>seq</th><th>t</th><th>type</th><th>src</th><th>detail</th></tr></thead>
-  <tbody id="logBody"></tbody>
-</table>
-<button id="loadMore" class="small">Load more</button>
+<p id="logHint">Newest first. Times are uptime since boot (h:mm:ss) &mdash; the
+device has no clock. Scroll down for older entries.</p>
+<div id="logBox">
+  <table>
+    <thead><tr><th>#</th><th>uptime</th><th>event</th><th>by</th><th>details</th></tr></thead>
+    <tbody id="logBody"></tbody>
+  </table>
+  <div id="logEnd"></div>
+</div>
 
 <h2>Settings</h2>
 <form id="settingsForm">
@@ -292,13 +313,56 @@ document.getElementById("learnBtn").addEventListener("click", async function(){
 });
 
 var oldestSeq = null;
+
+// Plain-English label + severity for every event type in docs/spec/08-event-log.md.
+// Unknown types fall back to the raw string rather than being hidden.
+var EVENTS = {
+  boot:           ["Powered on",            ""],
+  arm_start:      ["Arming (exit delay)",   "ev-warn"],
+  armed:          ["Armed",                 "ev-ok"],
+  disarmed:       ["Disarmed",              "ev-ok"],
+  entry_delay:    ["Intruder detected",     "ev-warn"],
+  alarm:          ["ALARM",                 "ev-bad"],
+  card_ok:        ["Card accepted",         "ev-ok"],
+  card_denied:    ["Unknown card refused",  "ev-warn"],
+  card_added:     ["Card added",            ""],
+  card_removed:   ["Card removed",          ""],
+  pin_fail:       ["Wrong PIN",             "ev-warn"],
+  pin_lockout:    ["Locked out",            "ev-bad"],
+  config_changed: ["Settings changed",      ""],
+  sensor_fault:   ["Sensor fault",          "ev-bad"]
+};
+
+// `t` is milliseconds since boot (no RTC on the device), so render it as
+// uptime rather than pretending it is a wall clock.
+function fmtUptime(ms){
+  var s = Math.floor(ms / 1000);
+  var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  var two = function(n){ return (n < 10 ? "0" : "") + n; };
+  return h + ":" + two(m) + ":" + two(s % 60);
+}
+
+var SOURCES = {card: "card", web: "web UI", sensor: "sensor", system: "system"};
+
 function logRow(entry){
   var tr = document.createElement("tr");
-  [String(entry.seq), String(entry.t), entry.type, entry.source, entry.detail].forEach(function(v){
+  var meta = EVENTS[entry.type] || [entry.type, ""];
+  if (meta[1]) tr.className = meta[1];
+  var cells = [
+    ["seq", String(entry.seq)],
+    ["t", fmtUptime(entry.t)],
+    ["ev", meta[0]],
+    ["src", SOURCES[entry.source] || entry.source],
+    ["detail", entry.detail || ""]
+  ];
+  cells.forEach(function(c){
     var td = document.createElement("td");
-    td.textContent = v;
+    td.className = c[0];
+    td.textContent = c[1];  // textContent only: log details are untrusted
     tr.appendChild(td);
   });
+  // The raw type stays reachable for debugging without cluttering the row.
+  tr.title = entry.type + " (seq " + entry.seq + ")";
   return tr;
 }
 function prependLogEntry(entry){
@@ -306,7 +370,13 @@ function prependLogEntry(entry){
   body.insertBefore(logRow(entry), body.firstChild);
 }
 
+// Guards so the scroll handler can't fire overlapping requests or keep
+// re-asking once the device has no older entries left.
+var logLoading = false, logDone = false;
+
 async function loadLog(before){
+  if (logLoading || (before && logDone)) return;
+  logLoading = true;
   try {
     var url = "/api/log?limit=50" + (before ? ("&before=" + before) : "");
     var res = await fetch(url);
@@ -317,10 +387,18 @@ async function loadLog(before){
       body.appendChild(logRow(entry));
       if (oldestSeq === null || entry.seq < oldestSeq) oldestSeq = entry.seq;
     });
+    if (data.entries.length === 0) logDone = true;
+    document.getElementById("logEnd").textContent =
+      logDone ? (body.childElementCount ? "end of log" : "no events yet") : "";
   } catch (e) { showMsg("could not load log", true); }
+  finally { logLoading = false; }
 }
-document.getElementById("loadMore").addEventListener("click", function(){
-  loadLog(oldestSeq);
+
+// Replaces the old "Load more" button: fetch the next page when the box is
+// scrolled near its bottom.
+document.getElementById("logBox").addEventListener("scroll", function(){
+  var box = this;
+  if (box.scrollTop + box.clientHeight >= box.scrollHeight - 24) loadLog(oldestSeq);
 });
 
 async function loadSettings(){

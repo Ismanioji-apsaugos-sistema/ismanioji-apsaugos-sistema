@@ -25,8 +25,8 @@ Last updated 2026-11-28
 | 4 | Click **DISARM** again and enter a wrong PIN | readable message near the button (not a raw JSON blob), panel stays as-is | 401/bad-pin is shown legibly |
 | 5 | Type a label in the card box, click **Add card** | message shows a 15s countdown; tap an unlisted card in the sim | serial shows `[NFC] uid=... result=ok` then `[LOG] ... type=card_added`; after the countdown (or once learn mode ends) the card list shows the new label | learn-mode flow works end to end from the UI |
 | 6 | Click **Remove** next to that card | card disappears from the list; serial shows `[LOG] ... type=card_removed` | delete works from the UI |
-| 7 | Scroll to the log table | rows show seq/time/type/src/detail, newest first, matching the actions above | log table renders correctly ordered data |
-| 8 | Click **Load more** | older rows append below (no duplicates, no reorder) | `before=<seq>` pagination works |
+| 7 | Scroll to the log box | fixed-height box with a sticky header; rows show #/uptime/event/by/details, newest first, matching the actions above. Events read as plain English ("Armed", "Unknown card refused") and are colour-coded; uptime is h:mm:ss | log box renders readable, correctly ordered data |
+| 8 | Scroll to the bottom of the log box (there is no "Load more" button any more) | older rows append below as you reach the bottom (no duplicates, no reorder); once exhausted it stops fetching and shows "end of log" | `before=<seq>` pagination works, driven by scroll |
 | 9 | Change a settings field (e.g. `trip_pct`) and click **Save settings** | "Settings saved" message; a subsequent `GET /api/config` (devtools or curl) echoes the new value | settings form round-trips through the existing `/api/config` route |
 | 10 | Resize the browser to a phone-width viewport (or devtools device mode) | buttons and panel stay usable, no horizontal scroll | mobile-friendly layout |
 | 11 | Open devtools → Elements, inspect a card label and a log `detail` cell | text is a text node, not raw HTML (no `<`, `&`, `"` interpreted as markup) | `textContent`-only rendering, no XSS via card labels/log details |
