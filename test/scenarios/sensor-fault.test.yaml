@@ -1,0 +1,72 @@
+name: sensor-fault
+version: 1
+author: university security-system demo
+
+# A11: fault=1 on the lidar chip — arming is refused while DISARMED
+# (sensor_fault logged), and an already-armed system is pushed to
+# ENTRY_DELAY. Unverified on this plan (no CI token — see "Environment
+# constraints" in PROGRESS.md); runnable twin is
+# docs/manual-tests/T08-scenarios.md.
+
+steps:
+  - wait-serial: "[BOOT] alarm v0.1"
+
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 200
+
+  # No frames at all for 500 ms -> sensor_fault latch, before any arm
+  # attempt.
+  - set-control:
+      part-id: lidar1
+      name: fault
+      value: 1
+  - wait-serial: "[SENSOR] ok=false reason=sensor_fault"
+
+  # Arming refused while the sensor is faulted.
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+  - wait-serial:
+      text: "type=sensor_fault src=system detail=exit_delay_refused"
+      timeout: 27000
+  - wait-serial: "[STATE] EXIT_DELAY->DISARMED src=system"
+
+  # Recover, then arm for real.
+  - set-control:
+      part-id: lidar1
+      name: fault
+      value: 0
+  - wait-serial: "[RANGE] cm=200 strength=1000 valid=true"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+  - wait-serial:
+      text: "[STATE] EXIT_DELAY->ARMED src=system baseline=200"
+      timeout: 25000
+
+  # Fault while ARMED pushes the system to ENTRY_DELAY.
+  - set-control:
+      part-id: lidar1
+      name: fault
+      value: 1
+  - wait-serial: "[SENSOR] ok=false reason=sensor_fault"
+  - wait-serial: "[STATE] ARMED->ENTRY_DELAY src=sensor fault=true"
+  - wait-serial: "type=sensor_fault src=sensor detail=armed_fault"

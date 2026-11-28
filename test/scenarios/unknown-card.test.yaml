@@ -1,0 +1,43 @@
+name: unknown-card
+version: 1
+author: university security-system demo
+
+# A6: an unknown card is rejected — logs card_denied and does not change
+# state. Card index 1 (green, uid 11223344) is not in SEED_CARDS (only
+# blue/Alice and red/Bob are seeded — see "Seed card UIDs" in PROGRESS.md).
+# Unverified on this plan (no CI token — see "Environment constraints" in
+# PROGRESS.md); runnable twin is docs/manual-tests/T08-scenarios.md.
+
+steps:
+  - wait-serial: "[BOOT] alarm v0.1"
+
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 1
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[NFC] uid=11223344 result=denied"
+  - wait-serial: "type=card_denied src=card detail=11223344"
+
+  # No [STATE] line should follow: still DISARMED. There is no "wait for
+  # absence" step type, so this is asserted in the manual test doc by
+  # reading the serial monitor for a few seconds and seeing no [STATE] line;
+  # here we only prove the reject path fires and the system keeps answering
+  # a real tap afterwards.
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[NFC] uid=01020304 result=ok"
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"

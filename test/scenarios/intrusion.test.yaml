@@ -1,0 +1,87 @@
+name: intrusion
+version: 1
+author: university security-system demo
+
+# A4: a lidar distance change past the trip rule for 3 samples while ARMED
+# leads to ENTRY_DELAY, then ALARM after entry_delay_s.
+# A5: a valid tap during ENTRY_DELAY returns to DISARMED and silences the
+# buzzer; a second run proves the same from ALARM.
+# Unverified on this plan (no CI token — see "Environment constraints" in
+# PROGRESS.md); runnable twin is docs/manual-tests/T08-scenarios.md.
+
+steps:
+  - wait-serial: "[BOOT] alarm v0.1"
+
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 200
+
+  # Arm via card 0 (Alice, uid 01020304).
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+  - wait-serial:
+      text: "[STATE] EXIT_DELAY->ARMED src=system baseline=200"
+      timeout: 25000
+
+  # A4: |80-200|=120 > max(trip_min_cm, trip_pct) -> trips after 3 samples.
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 80
+  - wait-serial: "[STATE] ARMED->ENTRY_DELAY src=sensor d=80"
+
+  # A5 (first run, from ENTRY_DELAY): tap disarms before the delay expires.
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] ENTRY_DELAY->DISARMED src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+
+  # Re-arm the same way and let ENTRY_DELAY run out this time.
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 200
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+  - wait-serial:
+      text: "[STATE] EXIT_DELAY->ARMED src=system baseline=200"
+      timeout: 25000
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 80
+  - wait-serial: "[STATE] ARMED->ENTRY_DELAY src=sensor d=80"
+  - wait-serial:
+      text: "[STATE] ENTRY_DELAY->ALARM src=system"
+      timeout: 7000
+
+  # A5 (second run, from ALARM): tap disarms and silences the buzzer.
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] ALARM->DISARMED src=card"

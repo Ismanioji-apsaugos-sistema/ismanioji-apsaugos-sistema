@@ -1,0 +1,61 @@
+name: arm-disarm
+version: 1
+author: university security-system demo
+
+# A2: valid card tap in DISARMED goes to EXIT_DELAY, then ARMED after
+# exit_delay_s, baseline within 2 cm of the lidar distance.
+# A3: a second tap during EXIT_DELAY cancels it back to DISARMED.
+# Unverified on this plan (no CI token — see "Environment constraints" in
+# PROGRESS.md); runnable twin is docs/manual-tests/T08-scenarios.md.
+
+steps:
+  - wait-serial: "[BOOT] alarm v0.1"
+
+  # Hold the lidar steady before the first tap so the eventual baseline
+  # (step below) is well-defined.
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 200
+
+  # Tap card 0 (Alice, uid 01020304): DISARMED -> EXIT_DELAY (A2 start)
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[NFC] uid=01020304 result=ok"
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+
+  # A3: tap again while still in EXIT_DELAY cancels back to DISARMED.
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] EXIT_DELAY->DISARMED src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+
+  # A2 for real this time: let EXIT_DELAY run out into ARMED, baseline
+  # within 2 cm of the held distance (200).
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+  - wait-serial:
+      text: "[STATE] EXIT_DELAY->ARMED src=system baseline=200"
+      timeout: 25000
