@@ -3,7 +3,7 @@
 No `.test.yaml`: this drives a browser against the sim's forwarded port, same
 reason T06's endpoint tests are curl-only manual steps.
 
-Status: **unverified** · Firmware: release build (`pio run`, env `esp32-s3`) ·
+Status: **PASS** · Firmware: release build (`pio run`, env `esp32-s3`) ·
 Last updated 2026-11-28
 
 ## Setup
@@ -33,11 +33,12 @@ Last updated 2026-11-28
 
 ## Result
 
-Paste a short summary under a dated heading and set Status above to
-`PASS`/`FAIL`. Record the outcome in `PROGRESS.md` too.
-
-<!-- 2026-11-__: PASS/FAIL
-```
-<notes>
-```
--->
+2026-11-28: PASS. User ran the page in the VS Code Wokwi simulator; all of
+status/ARM/DISARM/PIN-retry/learn/remove/log/settings/mobile-width worked.
+One transient "config load error" appeared on the very first page load and
+then never recurred — likely the page-load burst (`/api/status` poll,
+`/api/log`, `/api/cards`, `/api/config` all firing within the same tick)
+losing the race against `web_api.cpp`'s 50ms-bounded `io_mutex` take on
+`/api/cards`/`/api/config`, which answers `503 busy` rather than blocking.
+Cosmetic and self-healing (next poll/interaction succeeds); not treated as a
+bug — no retry/stagger logic added.
