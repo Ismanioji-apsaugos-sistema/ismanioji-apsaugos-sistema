@@ -9,7 +9,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T02 | LiDAR chip + UART driver | opus / high | full | fixing | 808746a | 2026-11-28 |
 | T03 | State machine + host tests | sonnet / high | full | done | 2a7fe3b | 2026-11-28 |
 | T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | done | 3625396 | 2026-11-28 |
-| T05 | Card store + event log | sonnet / medium | lite | done | 27fbd7e | 2026-11-28 |
+| T05 | Card store + event log | sonnet / medium | lite | done | 1ec070d | 2026-11-28 |
 | T06 | Web API, auth, SSE | sonnet / high | full | fixed | 9f01720 | 2026-11-28 |
 | T07 | Web UI page | sonnet / medium | none | todo | | |
 | T08 | Scenarios + REST tests | sonnet / medium | lite | todo | | |
@@ -109,6 +109,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T04 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 2 | fixed (3 of 3), commit 351e68f — see Decisions |
 | T05 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 3 / 4 | fixed (3 of 3), commit 27fbd7e — #4-7 (minor) deferred, see Blockers |
 | T05 re-review (lite, 2026-11-28) | FAIL | 1 / 2 / 5 | fixed (8 of 8), commit 1ec070d — R5 (blocker) worked around doc-side with a `wokwi.toml` repoint step, permanent answer owned by T09 (Blockers) |
+| T05 re-review #2 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 0 / 1 | fixed (1 of 1) — N1 (minor, top status table's Commit cell cited the pre-blocker-fix hash): corrected to `1ec070d` |
 | T06 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 8 / 7 | fixed (12 of 15) — see `docs/reviews/T06-fix-prompt.md`; #8 resolved as a named Blocker (T09) not a code change; #10 (pre-command snapshot), #14 (SSE detail truncation), #15 (null-handle checks on `begin()`) skipped by design per the fix prompt itself |
 
 ## Handoff notes (newest last, 3 lines each)
