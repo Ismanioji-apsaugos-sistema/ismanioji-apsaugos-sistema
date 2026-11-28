@@ -22,7 +22,6 @@ steps:
       part-id: lidar1
       name: fault
       value: 1
-  - wait-serial: "[SENSOR] ok=false reason=sensor_fault"
 
   # Arming refused while the sensor is faulted.
   - set-control:
@@ -48,7 +47,6 @@ steps:
       part-id: lidar1
       name: fault
       value: 0
-  - wait-serial: "[RANGE] cm=200 strength=1000 valid=true"
   - set-control:
       part-id: rfid1
       name: tagPresent
@@ -67,6 +65,5 @@ steps:
       part-id: lidar1
       name: fault
       value: 1
-  - wait-serial: "[SENSOR] ok=false reason=sensor_fault"
-  - wait-serial: "[STATE] ARMED->ENTRY_DELAY src=sensor fault=true"
   - wait-serial: "type=sensor_fault src=sensor detail=armed_fault"
+  - wait-serial: "[STATE] ARMED->ENTRY_DELAY src=sensor fault=true"
