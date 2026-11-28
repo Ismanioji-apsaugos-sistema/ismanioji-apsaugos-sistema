@@ -7,7 +7,9 @@
 #include <cstring>
 #include <vector>
 
+#include "card_store.h"
 #include "config.h"
+#include "event_log.h"
 #include "feedback.h"
 #include "nfc_reader.h"
 #include "range_sensor.h"
@@ -26,6 +28,8 @@ namespace {
 NfcReader nfc;
 Feedback feedback;
 StateMachine state_machine;
+CardStore cards;
+EventLog event_log;
 
 // Sensing + NFC polling (spec 09) lives on its own task at SAMPLE_HZ; it only
 // ever pushes raw events, never touches the state machine, so there is one
@@ -35,19 +39,10 @@ struct SensorEvent {
     RangeSample range;
     uint32_t now_ms = 0;
     char uid_hex[21] = {0};
-    bool known = false;
-    char label[16] = {0};
 };
 
 QueueHandle_t sensor_queue = nullptr;
 uint32_t g_dropped_events = 0;
-
-const char* findCardLabel(const char* uid_hex) {
-    for (const SeedCard& c : SEED_CARDS) {
-        if (strcmp(c.uid, uid_hex) == 0) return c.label;
-    }
-    return nullptr;
-}
 
 void sensingTask(void*) {
     for (;;) {
@@ -76,13 +71,13 @@ void sensingTask(void*) {
 
         Uid uid;
         if (nfc.poll(uid)) {
+            // Known/label is decided in loop() (CardStore does LittleFS I/O,
+            // and only loop() touches it, so there is one file-accessing
+            // task, same rule as the sensor_queue single-writer/reader split).
             SensorEvent ev{};
             ev.kind = SensorEvent::kCard;
             ev.now_ms = now;
             uid.toHex(ev.uid_hex);
-            const char* label = findCardLabel(ev.uid_hex);
-            ev.known = label != nullptr;
-            if (label) strncpy(ev.label, label, sizeof(ev.label) - 1);
             if (xQueueSend(sensor_queue, &ev, 0) != pdTRUE) ++g_dropped_events;
         }
 
@@ -111,33 +106,51 @@ const char* srcName(Src s) {
     return "?";
 }
 
-uint32_t g_log_seq = 0;
 uint16_t g_baseline_cm = 0;
 uint16_t g_trip_cm = 0;
 bool g_entry_was_fault = false;
 RangeSample g_last_sample = {0, 0, false, 0};
 char g_ip[16] = "0.0.0.0";
 
-// Turns StateMachine effects into the exact spec-16 serial lines and the
-// feedback calls the steady-state Feedback::apply() can't drive by itself
-// (one-shot chime, immediate buzzer cutoff).
+// Turns StateMachine effects into the exact spec-16 serial lines, the
+// EventLog entries spec 08 defines, and the feedback calls the steady-state
+// Feedback::apply() can't drive by itself (one-shot chime, immediate buzzer
+// cutoff).
 void applyEffects(const std::vector<Effect>& effects, uint32_t now_ms) {
+    // A fault-driven batch carries exactly one Effect::Log alongside the
+    // SetState that explains it (tryFinishExitDelay's refusal or
+    // handleFault's trip); scan once so the Log case below logs the right
+    // type/src instead of guessing. (PROGRESS.md T03-fix finding 3: this
+    // used to print two contradictory [LOG] lines per fault.)
+    const char* fault_detail = "exit_delay_refused";
+    const char* fault_src = "system";
+    for (const Effect& e : effects) {
+        if (e.kind == Effect::SetState && e.to_state == State::EntryDelay && e.fault) {
+            fault_detail = "armed_fault";
+            fault_src = "sensor";
+        }
+    }
+
     for (const Effect& e : effects) {
         switch (e.kind) {
             case Effect::SetState: {
                 Serial.printf("[STATE] %s->%s src=%s", stateName(e.from_state),
                               stateName(e.to_state), srcName(e.src));
+                char detail[24] = "";
                 if (e.to_state == State::Armed) {
                     Serial.printf(" baseline=%u", e.baseline_cm);
                     g_baseline_cm = e.baseline_cm;
+                    snprintf(detail, sizeof(detail), "baseline=%u", e.baseline_cm);
                 } else if (e.to_state == State::EntryDelay) {
                     if (e.fault) {
                         Serial.print(" fault=true");
                         g_entry_was_fault = true;
+                        snprintf(detail, sizeof(detail), "fault=true");
                     } else {
                         Serial.printf(" d=%u", e.trip_d_cm);
                         g_trip_cm = e.trip_d_cm;
                         g_entry_was_fault = false;
+                        snprintf(detail, sizeof(detail), "d=%u", e.trip_d_cm);
                     }
                 }
                 Serial.println();
@@ -145,32 +158,43 @@ void applyEffects(const std::vector<Effect>& effects, uint32_t now_ms) {
                 if (e.to_state == State::Armed && e.from_state == State::ExitDelay) {
                     feedback.armedChime(now_ms);
                 }
-                if (e.to_state == State::EntryDelay && e.fault) {
-                    Serial.printf("[LOG] seq=%u t=%u type=sensor_fault src=%s detail=armed_fault\n",
-                                  (unsigned)++g_log_seq, (unsigned)now_ms, srcName(e.src));
-                }
                 if (e.to_state == State::Disarmed && e.from_state == State::Alarm) {
                     feedback.silenceBuzzer();
                 }
+
+                const char* log_type = nullptr;
+                switch (e.to_state) {
+                    case State::ExitDelay: log_type = "arm_start"; break;
+                    case State::Armed: log_type = "armed"; break;
+                    case State::EntryDelay: log_type = "entry_delay"; break;
+                    case State::Alarm: log_type = "alarm"; break;
+                    case State::Disarmed: log_type = "disarmed"; break;
+                }
+                if (log_type) event_log.append(log_type, srcName(e.src), detail);
                 break;
             }
             case Effect::Log:
-                Serial.printf("[LOG] seq=%u t=%u type=sensor_fault src=system detail=exit_delay_refused\n",
-                              (unsigned)++g_log_seq, (unsigned)e.t_ms);
+                event_log.append("sensor_fault", fault_src, fault_detail);
                 break;
             case Effect::Beep:
                 if (e.silence) feedback.silenceBuzzer();
                 break;
             case Effect::StartLearn:
-                break;  // learn mode is T05/T06 scope
+                break;  // learn mode is T06 scope
         }
     }
 }
 
 void handleCardEvent(const SensorEvent& ev) {
-    if (ev.known) {
+    Uid uid;
+    parseHexUid(ev.uid_hex, uid);  // ev.uid_hex came from Uid::toHex(), always valid
+    char label[16] = {0};
+    bool known = cards.lookup(uid, label, sizeof(label));
+
+    if (known) {
         Serial.printf("[NFC] uid=%s result=ok\n", ev.uid_hex);
-        feedback.cardAccepted(ev.now_ms, ev.label);
+        event_log.append("card_ok", "card", ev.uid_hex);
+        feedback.cardAccepted(ev.now_ms, label);
 
         Input in{};
         in.kind = (state_machine.state() == State::Disarmed) ? Input::Arm : Input::Disarm;
@@ -181,9 +205,52 @@ void handleCardEvent(const SensorEvent& ev) {
         applyEffects(effects, ev.now_ms);
     } else {
         Serial.printf("[NFC] uid=%s result=denied\n", ev.uid_hex);
+        event_log.append("card_denied", "card", ev.uid_hex);
         feedback.cardRejected(ev.now_ms);
     }
 }
+
+#ifdef DEBUG_CMDS
+// Debug-only serial commands (never compiled into a release build) so the
+// sim can exercise persistence and the log ring without a web UI, which
+// doesn't exist until T06. See docs/manual-tests/T05-persist.md.
+void handleDebugLine(const String& line) {
+    if (line == "!reboot") {
+        Serial.println("[DEBUG] rebooting");
+        delay(20);  // let the line above drain before the UART resets
+        ESP.restart();
+    } else if (line.startsWith("!addcard ")) {
+        int sp = line.indexOf(' ', 9);
+        String hex = sp < 0 ? line.substring(9) : line.substring(9, sp);
+        String label = sp < 0 ? "" : line.substring(sp + 1);
+        Uid uid;
+        bool ok = parseHexUid(hex.c_str(), uid) && cards.add(uid, label.c_str());
+        if (ok) event_log.append("card_added", "system", hex.c_str());
+        Serial.printf("[DEBUG] addcard uid=%s ok=%d\n", hex.c_str(), ok);
+    } else if (line.startsWith("!removecard ")) {
+        String hex = line.substring(12);
+        Uid uid;
+        bool ok = parseHexUid(hex.c_str(), uid) && cards.remove(uid);
+        if (ok) event_log.append("card_removed", "system", hex.c_str());
+        Serial.printf("[DEBUG] removecard uid=%s ok=%d\n", hex.c_str(), ok);
+    } else if (line.startsWith("!floodlog")) {
+        // Exercises the 500-entry ring trim (docs/spec/08-event-log.md).
+        // "config_changed" is the closest fit in spec 08's type list for a
+        // debug-only synthetic entry; it never happens outside this command.
+        for (int i = 0; i < 600; i++) {
+            char detail[16];
+            snprintf(detail, sizeof(detail), "flood=%d", i);
+            event_log.append("config_changed", "system", detail);
+        }
+        Serial.printf("[DEBUG] floodlog done count=%u\n", (unsigned)event_log.count());
+    } else if (line == "!logstat") {
+        Serial.printf("[DEBUG] logstat count=%u\n", (unsigned)event_log.count());
+    } else if (line == "!clearlog") {
+        event_log.clear();
+        Serial.println("[DEBUG] clearlog done");
+    }
+}
+#endif
 
 }  // namespace
 
@@ -193,6 +260,8 @@ void setup() {
     feedback.begin();
     range_sensor.begin();
     nfc.begin();
+    cards.begin();
+    event_log.begin();
 
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, "", WIFI_CHANNEL);
@@ -200,6 +269,7 @@ void setup() {
         strncpy(g_ip, WiFi.localIP().toString().c_str(), sizeof(g_ip) - 1);
     }
     Serial.printf("[BOOT] alarm v0.1 ip=%s\n", g_ip);
+    event_log.append("boot", "system", g_ip);
 
     sensor_queue = xQueueCreate(32, sizeof(SensorEvent));
     // Pinned to core 1, but Arduino's own loop() task (running StateMachine::handle()/
@@ -209,6 +279,14 @@ void setup() {
 }
 
 void loop() {
+#ifdef DEBUG_CMDS
+    if (Serial.available()) {
+        String line = Serial.readStringUntil('\n');
+        line.trim();
+        if (line.length() > 0) handleDebugLine(line);
+    }
+#endif
+
     SensorEvent ev;
     while (xQueueReceive(sensor_queue, &ev, 0) == pdTRUE) {
         std::vector<Effect> effects;

@@ -1,0 +1,49 @@
+name: persist
+version: 1
+author: university security-system demo
+
+# T05: CardStore seeding + EventLog echo. Unverified on this plan (no CI
+# token — see "Environment constraints" in PROGRESS.md); runnable twin is
+# docs/manual-tests/T05-persist.md.
+#
+# Only set-control/wait-serial are used here (the two step types already
+# used by T02/T04's scenarios). The full "add card, flood the log, !reboot,
+# assert still present" check from the task file needs sending text to the
+# device's serial input, and docs/wokwi-ci/automation-scenarios hasn't been
+# fetched yet (that's T08's job, which keeps this file) — CLAUDE.md says not
+# to invent Wokwi step types, so that half of the check lives only in the
+# manual test doc, where the user types into the interactive serial monitor
+# by hand.
+
+steps:
+  - wait-serial: "[BOOT] alarm v0.1"
+  - wait-serial: "[LOG] seq=0 t="  # boot event, logged first (seq starts at 0)
+
+  # Tap card 0 (Alice, uid 01020304): proves CardStore seeded her from
+  # SEED_CARDS on first boot (same inferred rfid1 controls as T04's smoke
+  # scenario).
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[NFC] uid=01020304 result=ok"
+  - wait-serial: "type=card_ok src=card detail=01020304"
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - wait-serial: "type=arm_start src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+
+  # Tap again to disarm from EXIT_DELAY, closing the loop without waiting
+  # out the full 20 s delay.
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] EXIT_DELAY->DISARMED src=card"
+  - wait-serial: "type=disarmed src=card"
