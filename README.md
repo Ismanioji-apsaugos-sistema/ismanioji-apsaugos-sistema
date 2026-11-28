@@ -35,11 +35,13 @@ pio run 2>&1 | tail -40
 [Wokwi extension](https://marketplace.visualstudio.com/items?itemName=wokwi.wokwi-vscode),
 press F1 → "Wokwi: Start Simulator". Web UI at `http://localhost:8180`.
 
-`wokwi.toml` boots `.pio/build/esp32-s3/flash.bin`, a merged
-bootloader+partition-table+app image that `pio run` regenerates via
+`wokwi.toml` boots `.pio/build/esp32-s3/flash.bin` — a merged image of
+bootloader + partition table (`partitions.csv`) + app + a formatted LittleFS
+image built from `data/`. `pio run` regenerates it via
 `scripts/merge_flash.py`. The app-only `firmware.bin` will *not* work: Wokwi
-substitutes its own partition table for it, which has no `spiffs` entry, and
-LittleFS fails to mount.
+substitutes its own partition table for it, which has no `spiffs` entry.
+Note the simulator gives this board a **4 MB** flash chip despite the `-N8`
+board name, which is what `partitions.csv` is sized against.
 
 **CLI:** `wokwi-cli . --timeout 20000 --scenario test/scenarios/<name>.test.yaml`
 lints and can run scenarios, but **running** one needs a paid Wokwi CI token;
