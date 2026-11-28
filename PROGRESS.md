@@ -10,7 +10,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T03 | State machine + host tests | sonnet / high | full | done | 2a7fe3b | 2026-11-28 |
 | T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | done | 3625396 | 2026-11-28 |
 | T05 | Card store + event log | sonnet / medium | lite | done | 1ec070d | 2026-11-28 |
-| T06 | Web API, auth, SSE | sonnet / high | full | fixed | 9f01720 | 2026-11-28 |
+| T06 | Web API, auth, SSE | sonnet / high | full | done | PENDING_HASH | 2026-11-28 |
 | T07 | Web UI page | sonnet / medium | none | todo | | |
 | T08 | Scenarios + REST tests | sonnet / medium | lite | todo | | |
 | T09 | Hardening + README | sonnet / low | none | todo | | |
@@ -78,6 +78,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 - 2026-11-28 (T06-fix): kept `portMAX_DELAY` in `WebApi::logAndPush()` rather than bounding it (review finding 3 offered this as the explicit alternative) — `logAndPush` has no `AsyncWebServerRequest*` to answer with a 503, so a timed-out take there would silently drop the log entry with no signal to the caller; every *other* `io_mutex_` take in a route handler (`/api/log`, `/api/log/clear`, `GET /api/cards`, `DELETE /api/cards/{uid}`) is now a bounded `pdMS_TO_TICKS(50)` take that answers `503 busy` on timeout. The `tick()`-path take is removed entirely (not bounded): `WebStatus` gained a `cards` field that `loop()`'s existing per-tick `IoLock` scope now fills from `cards.list().size()`, so `buildStatusJson()` never touches `io_mutex_`/`cards_` at all.
 - 2026-11-28 (T06-fix): review findings 6 and 13 are fixed together in `WebApi::checkToken()` — the same line that switches the expiry check to the wrap-safe `(int32_t)(now - t.expires_ms) < 0` form also switches the token compare from `tok.equals(t.value)` to `constantTimeEqual(...)` (with a `tok.length() == 32` guard first, since `constantTimeEqual` always reads 32 bytes).
 - 2026-11-28 (T06-fix): learn-mode label validation (`isValidLabel`, in `web_api.cpp`'s anonymous namespace) keeps the pre-existing empty-string check as a separate line before it, per the fix prompt's literal wording ("after the empty check, require 1-15 bytes...") even though the length check alone would subsume it — redundant but harmless, and matches the review's acceptance check as written.
+- 2026-11-28 (T06-fix-2): the plain signed-difference wrap check (`(int32_t)(now - lockout_until_ms_) < 0`) was wrong for `lockout_until_ms_` specifically because that field's "not locked out" value is the sentinel `0`, which is never within 2^31 ms of `now` once uptime passes ~24.8 days — unlike the other four wrap conversions, whose fields are only ever read behind a separate "active" guard (`t.value[0] != '\0'`, `g_learn_active`) rather than relying on a zero sentinel. Fix gates on `lockout_until_ms_ != 0` and resets it to `0` once the lockout expires, so the stale deadline can't wrap back into a false lockout one 24.8-day period later.
 
 ## Blockers / open questions
 - 2026-11-28 (T02): `test/scenarios/lidar.test.yaml` cannot be run here — `wokwi-cli . --scenario ...` dies with `API Error: Unauthorized` because `WOKWI_CLI_TOKEN` in `.envrc.local` is the 499-char VS Code license, not a `wok_...` CI token (free plan has no CI token). The scenario's step keys *are* validated locally (the CLI validates YAML before connecting: `set-control` takes `part-id` / `name` / `value`), but the asserted serial lines are unverified. Verification path on the free plan: run the sim in the VS Code Wokwi extension and watch the serial monitor.
@@ -111,6 +112,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T05 re-review (lite, 2026-11-28) | FAIL | 1 / 2 / 5 | fixed (8 of 8), commit 1ec070d — R5 (blocker) worked around doc-side with a `wokwi.toml` repoint step, permanent answer owned by T09 (Blockers) |
 | T05 re-review #2 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 0 / 1 | fixed (1 of 1) — N1 (minor, top status table's Commit cell cited the pre-blocker-fix hash): corrected to `1ec070d` |
 | T06 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 8 / 7 | fixed (12 of 15) — see `docs/reviews/T06-fix-prompt.md`; #8 resolved as a named Blocker (T09) not a code change; #10 (pre-command snapshot), #14 (SSE detail truncation), #15 (null-handle checks on `begin()`) skipped by design per the fix prompt itself |
+| T06 re-review (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 1 | fixed (2 of 2), commit PENDING_HASH |
 
 ## Handoff notes (newest last, 3 lines each)
 - T00 (2026-11-27): `src/main.cpp` serves a 2-LED toggle page via synchronous `WebServer` (not Async — Wokwi's example repo's actual sketch is sync despite its name/lib_deps, and async failed in the user's test). LEDs are on GPIO 2/3 to stay clear of pins T01's full diagram needs (4/5 OLED, 9-13 RFID, 15/16 range, 17 buzzer, 18 ring).

@@ -12,7 +12,7 @@ curl -s -X POST http://localhost:8180/api/login \
 TOKEN=<paste token from the login response>
 curl -s -X POST http://localhost:8180/api/disarm -H "X-Token: $TOKEN"
 curl -s "http://localhost:8180/api/log?limit=5"
-curl -s "http://localhost:8180/api/log?limit=500"   # clamps to 100 entries server-side
+curl -s "http://localhost:8180/api/log?limit=500"   # >100 falls back to the default 50
 curl -s -X POST http://localhost:8180/api/log/clear -H "X-Token: $TOKEN"
 curl -s http://localhost:8180/api/cards -H "X-Token: $TOKEN"
 curl -s -X POST http://localhost:8180/api/cards/learn -H "X-Token: $TOKEN" \

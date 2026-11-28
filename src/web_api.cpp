@@ -296,9 +296,12 @@ void WebApi::setupRoutes() {
                  if (!checkBodySize(req, 1024)) return;
 
                  uint32_t now = millis();
-                 if ((int32_t)(now - lockout_until_ms_) < 0) {
-                     sendError(req, 423, "locked_out", "too many failed attempts");
-                     return;
+                 if (lockout_until_ms_ != 0) {
+                     if ((int32_t)(now - lockout_until_ms_) < 0) {
+                         sendError(req, 423, "locked_out", "too many failed attempts");
+                         return;
+                     }
+                     lockout_until_ms_ = 0;  // expired; drop the stale deadline so it can't wrap back into effect
                  }
 
                  const char* pin = json["pin"] | "";
