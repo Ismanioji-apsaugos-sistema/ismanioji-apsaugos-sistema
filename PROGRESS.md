@@ -10,7 +10,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T03 | State machine + host tests | sonnet / high | full | done | 2a7fe3b | 2026-11-28 |
 | T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | done | 3625396 | 2026-11-28 |
 | T05 | Card store + event log | sonnet / medium | lite | done | 1ec070d | 2026-11-28 |
-| T06 | Web API, auth, SSE | sonnet / high | full | done | PENDING_HASH | 2026-11-28 |
+| T06 | Web API, auth, SSE | sonnet / high | full | done | 5ef3369 | 2026-11-28 |
 | T07 | Web UI page | sonnet / medium | none | todo | | |
 | T08 | Scenarios + REST tests | sonnet / medium | lite | todo | | |
 | T09 | Hardening + README | sonnet / low | none | todo | | |
@@ -112,7 +112,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T05 re-review (lite, 2026-11-28) | FAIL | 1 / 2 / 5 | fixed (8 of 8), commit 1ec070d — R5 (blocker) worked around doc-side with a `wokwi.toml` repoint step, permanent answer owned by T09 (Blockers) |
 | T05 re-review #2 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 0 / 1 | fixed (1 of 1) — N1 (minor, top status table's Commit cell cited the pre-blocker-fix hash): corrected to `1ec070d` |
 | T06 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 8 / 7 | fixed (12 of 15) — see `docs/reviews/T06-fix-prompt.md`; #8 resolved as a named Blocker (T09) not a code change; #10 (pre-command snapshot), #14 (SSE detail truncation), #15 (null-handle checks on `begin()`) skipped by design per the fix prompt itself |
-| T06 re-review (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 1 | fixed (2 of 2), commit PENDING_HASH |
+| T06 re-review (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 1 | fixed (2 of 2), commit 5ef3369 |
 
 ## Handoff notes (newest last, 3 lines each)
 - T00 (2026-11-27): `src/main.cpp` serves a 2-LED toggle page via synchronous `WebServer` (not Async — Wokwi's example repo's actual sketch is sync despite its name/lib_deps, and async failed in the user's test). LEDs are on GPIO 2/3 to stay clear of pins T01's full diagram needs (4/5 OLED, 9-13 RFID, 15/16 range, 17 buzzer, 18 ring).
