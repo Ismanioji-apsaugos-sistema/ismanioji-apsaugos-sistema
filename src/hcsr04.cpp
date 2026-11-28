@@ -38,7 +38,10 @@ bool Hcsr04::poll(RangeSample& out) {
             uint32_t cm = echo_us / 58;  // 343 m/s, round trip
             out.cm = (uint16_t)(cm > 0xFFFF ? 0xFFFF : cm);
             out.strength = 1000;  // no strength reading on this part
-            out.valid = out.cm >= TRIP_MIN_CM && out.cm <= HCSR04_MAX_CM;
+            // SENSOR_MIN_CM, not TRIP_MIN_CM: this is the part's measurement
+            // floor, not the alarm threshold (which is web-tunable and would
+            // otherwise change what counts as a valid reading).
+            out.valid = out.cm >= SENSOR_MIN_CM && out.cm <= HCSR04_MAX_CM;
             out.ms = last_echo_ms_;
             got_sample = true;
         } else {

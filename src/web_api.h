@@ -59,6 +59,24 @@ class WebApi {
     // loop from main.cpp's loop(), same pattern as the sensor queue.
     bool nextCommand(WebCommand& out);
 
+    // True (once) after `POST /api/config` changed a delay/trip parameter,
+    // writing the new set into `out`. main.cpp calls this every loop() and
+    // forwards the result to StateMachine and Feedback -- the only path by
+    // which a web config change reaches real arming/trip behaviour.
+    bool takeTuning(Tuning& out);
+
+    enum class PinResult { Ok, BadPin, LockedOut };
+
+    // Checks `pin` against the stored hash, applying (and updating) the same
+    // PIN_MAX_FAILS/PIN_LOCKOUT_S counters `/api/login` uses, and logging
+    // `pin_fail`/`pin_lockout` with `src`. Public so main.cpp's serial
+    // `!debug <pin>` unlock enforces the same PIN as the web UI -- spec 06
+    // requires one for card management, and the debug commands can add and
+    // remove cards. `pin` is never logged. Safe to call from either task.
+    // `src` must be one of spec 08's four sources, so the serial caller
+    // passes "system" and distinguishes itself with `detail`.
+    PinResult tryPin(const char* pin, const char* src, const char* detail = "");
+
     // Call once per loop() iteration: paces the periodic SSE `status` push.
     void tick(uint32_t now_ms);
 
@@ -70,17 +88,6 @@ class WebApi {
     struct Token {
         char value[33] = {0};
         uint32_t expires_ms = 0;
-    };
-
-    // RAM-only, not wired into state_machine.cpp (compile-time macros still
-    // govern real arming/trip behaviour there, and that file isn't in this
-    // task's touches:) -- see PROGRESS.md Blockers.
-    struct Config {
-        uint16_t exit_delay_s = EXIT_DELAY_S;
-        uint16_t entry_delay_s = ENTRY_DELAY_S;
-        uint16_t trip_min_cm = TRIP_MIN_CM;
-        uint8_t trip_pct = TRIP_PCT;
-        uint8_t trip_samples = TRIP_SAMPLES;
     };
 
     AsyncWebServer server_{80};
@@ -99,10 +106,19 @@ class WebApi {
 
     Token tokens_[4];
     uint8_t next_token_slot_ = 0;
+    // Guarded by `pin_mutex_`: `tryPin()` is reachable from AsyncTCP's task
+    // (/api/login) and from loop() (serial `!debug <pin>`), so the fail
+    // counter and the lockout deadline would otherwise race.
     uint8_t pin_fails_ = 0;
     uint32_t lockout_until_ms_ = 0;
+    SemaphoreHandle_t pin_mutex_ = nullptr;
 
-    Config config_;
+    // Guarded by `status_mutex_`, same as `status_`: written by the POST
+    // /api/config handler on AsyncTCP's task, read by `takeTuning()` on the
+    // loop() task. RAM-only by design (not persisted to NVS) -- a restart is
+    // meant to come back up on config.h's defaults.
+    Tuning config_;
+    bool tuning_dirty_ = false;
 
     uint32_t last_sse_status_ms_ = 0;
 

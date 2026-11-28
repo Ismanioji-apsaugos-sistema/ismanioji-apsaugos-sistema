@@ -30,7 +30,7 @@ Last updated 2026-11-28
 | 7 | While DISARMED, set `lidar1` `fault=1`, tap card 0, wait ~25 s | `[STATE] DISARMED->EXIT_DELAY src=card` then `[LOG] ... type=sensor_fault ... detail=exit_delay_refused` then `[STATE] EXIT_DELAY->DISARMED src=system` | A11: arming refused while faulted |
 | 8 | Clear `fault=0`, arm for real, then set `fault=1` while ARMED | `[STATE] ARMED->ENTRY_DELAY src=sensor fault=true` then `[LOG] ... type=sensor_fault ... detail=armed_fault` | A11: a fault while armed forces entry delay |
 | 9 | `curl -X POST localhost:8180/api/cards/learn -H "X-Token: <token>" -d '{"label":"Guest"}'` (disarmed), then tap an unlisted card (e.g. the nfc tag, uid 04112233) | serial shows `[NFC] uid=04112233 result=ok` then `[LOG] ... type=card_added src=web detail=04112233`; `GET /api/cards` lists it | A9: learn mode enrolls the next scan |
-| 10 | Rebuild with `PLATFORMIO_BUILD_FLAGS="-DDEBUG_CMDS" pio run -e esp32-s3-debug` (see T05's manual test for why: `!reboot` is debug-only), restart the sim, type `!reboot` in the serial monitor, wait for `[BOOT]`, then tap the card from step 9 again | the card taps `result=ok` again after reboot | A9: the learned card survives a soft reboot |
+| 10 | Type `!debug 1234` in the serial monitor (unlocks the debug commands; expect `[DEBUG] enabled`), then `!reboot`, wait for `[BOOT]`, then tap the card from step 9 again | the card taps `result=ok` again after reboot | A9: the learned card survives a soft reboot |
 
 ## Result
 

@@ -37,7 +37,7 @@ Last updated 2026-11-28
 | 12 | `DELETE /api/cards/<uid>` again (same uid, already gone) | `404 {"error":"not_found",...}` | deleting an unknown card is distinguishable from a real delete |
 | 13 | `GET /events` (SSE, `curl -N`), then trigger any state change in another terminal | an `event: status` block appears within ~1s, and an `event: log` block appears right after the triggering action | SSE status/log both work |
 | 14 | Open 5 concurrent `curl -N /events` connections | the 5th gets rejected (connection closes without an SSE stream) | the 4-client cap is enforced |
-| 15 | `POST /api/config` (token) with `{"exit_delay_s":60}`, then `GET /api/config` | 200 echoes `"exit_delay_s":60` on both; a subsequent `POST /api/arm` still takes the compiled 20 s (`EXIT_DELAY_S`) to leave `exit_delay`, not 60 s | config values round-trip but are display-only — not yet wired to the state machine (tracked for T09, see PROGRESS Blockers); don't file this gap as a bug |
+| 15 | `POST /api/config` (token) with `{"exit_delay_s":8}`, then `GET /api/config`, then `POST /api/arm` and time the countdown | 200 echoes `"exit_delay_s":8` on both; the following arm leaves `exit_delay` after ~8 s, not the compiled 20 s | config changes round-trip **and** take effect: T09 wired them through `WebApi::takeTuning()` → `StateMachine::setTuning()`. The values are RAM-only, so a restart returns to 20 s |
 | 16 | `POST /api/config` (token from step 4) with `{"new_pin":"4321"}`, then reuse that same token on `GET /api/cards` | config POST returns 200; the reused token now gets `401 {"error":"unauthorized",...}` | changing the PIN invalidates all existing sessions, including the one that made the change |
 
 ## Result

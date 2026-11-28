@@ -71,6 +71,7 @@ void WebApi::begin(CardStore* cards, EventLog* log, SemaphoreHandle_t io_mutex, 
     strncpy(ip_, ip, sizeof(ip_) - 1);
 
     status_mutex_ = xSemaphoreCreateMutex();
+    pin_mutex_ = xSemaphoreCreateMutex();
     cmd_queue_ = xQueueCreate(8, sizeof(WebCommand));
 
     ensurePin();
@@ -91,6 +92,61 @@ void WebApi::setStatus(const WebStatus& status) {
 
 bool WebApi::nextCommand(WebCommand& out) {
     return cmd_queue_ != nullptr && xQueueReceive(cmd_queue_, &out, 0) == pdTRUE;
+}
+
+bool WebApi::takeTuning(Tuning& out) {
+    bool changed = false;
+    if (xSemaphoreTake(status_mutex_, portMAX_DELAY) == pdTRUE) {
+        if (tuning_dirty_) {
+            out = config_;
+            tuning_dirty_ = false;
+            changed = true;
+        }
+        xSemaphoreGive(status_mutex_);
+    }
+    return changed;
+}
+
+WebApi::PinResult WebApi::tryPin(const char* pin, const char* src, const char* detail) {
+    uint32_t now = millis();
+    bool locked = false;
+    bool ok = false;
+    bool now_locked_out = false;
+
+    if (xSemaphoreTake(pin_mutex_, portMAX_DELAY) == pdTRUE) {
+        if (lockout_until_ms_ != 0) {
+            if ((int32_t)(now - lockout_until_ms_) < 0) {
+                locked = true;
+            } else {
+                lockout_until_ms_ = 0;  // expired; drop the stale deadline so it can't wrap back into effect
+            }
+        }
+        if (!locked) {
+            ok = checkPin(pin);
+            if (ok) {
+                pin_fails_ = 0;
+            } else {
+                pin_fails_++;
+                if (pin_fails_ >= PIN_MAX_FAILS) {
+                    lockout_until_ms_ = now + (uint32_t)PIN_LOCKOUT_S * 1000;
+                    pin_fails_ = 0;
+                    now_locked_out = true;
+                }
+            }
+        }
+        xSemaphoreGive(pin_mutex_);
+    }
+
+    if (locked) return PinResult::LockedOut;
+    if (ok) return PinResult::Ok;
+
+    // Logged outside the critical section: logAndPush() takes `io_mutex_`.
+    logAndPush("pin_fail", src, detail);
+    if (now_locked_out) {
+        logAndPush("pin_lockout", src, detail);
+        return PinResult::LockedOut;
+    }
+    return PinResult::BadPin;
 }
 
 void WebApi::tick(uint32_t now_ms) {
@@ -149,11 +205,15 @@ void WebApi::sendStatus(AsyncWebServerRequest* req) {
 }
 
 void WebApi::sendConfig(AsyncWebServerRequest* req) {
+    Tuning c;
+    if (xSemaphoreTake(status_mutex_, portMAX_DELAY) == pdTRUE) {
+        c = config_;
+        xSemaphoreGive(status_mutex_);
+    }
     char buf[160];
     snprintf(buf, sizeof(buf),
              "{\"exit_delay_s\":%u,\"entry_delay_s\":%u,\"trip_min_cm\":%u,\"trip_pct\":%u,\"trip_samples\":%u}",
-             config_.exit_delay_s, config_.entry_delay_s, config_.trip_min_cm, config_.trip_pct,
-             config_.trip_samples);
+             c.exit_delay_s, c.entry_delay_s, c.trip_min_cm, c.trip_pct, c.trip_samples);
     req->send(200, "application/json", buf);
 }
 
@@ -223,9 +283,14 @@ void WebApi::ensurePin() {
 }
 
 void WebApi::setPin(const char* pin) {
+    // Under `pin_mutex_` because `checkPin()` (via tryPin(), now reachable
+    // from loop()'s serial unlock as well as AsyncTCP's /api/login) drives
+    // begin()/end() on this same `prefs_` handle from the other task.
+    if (xSemaphoreTake(pin_mutex_, portMAX_DELAY) != pdTRUE) return;
     prefs_.begin("alarm", false);
     writePinLocked(pin);
     prefs_.end();
+    xSemaphoreGive(pin_mutex_);
 }
 
 bool WebApi::checkPin(const char* pin) {
@@ -297,35 +362,23 @@ void WebApi::setupRoutes() {
                  if (!checkBodySize(req, 1024)) return;
 
                  uint32_t now = millis();
-                 if (lockout_until_ms_ != 0) {
-                     if ((int32_t)(now - lockout_until_ms_) < 0) {
-                         sendError(req, 423, "locked_out", "too many failed attempts");
-                         return;
-                     }
-                     lockout_until_ms_ = 0;  // expired; drop the stale deadline so it can't wrap back into effect
-                 }
-
                  const char* pin = json["pin"] | "";
                  if (pin[0] == '\0' || strlen(pin) > 8) {
                      sendError(req, 400, "bad_request", "pin required");
                      return;
                  }
 
-                 if (!checkPin(pin)) {
-                     pin_fails_++;
-                     logAndPush("pin_fail", "web", "");
-                     if (pin_fails_ >= PIN_MAX_FAILS) {
-                         lockout_until_ms_ = now + (uint32_t)PIN_LOCKOUT_S * 1000;
-                         pin_fails_ = 0;
-                         logAndPush("pin_lockout", "web", "");
+                 switch (tryPin(pin, "web")) {
+                     case PinResult::LockedOut:
                          sendError(req, 423, "locked_out", "too many failed attempts");
-                     } else {
+                         return;
+                     case PinResult::BadPin:
                          sendError(req, 401, "bad_pin", "wrong pin");
-                     }
-                     return;
+                         return;
+                     case PinResult::Ok:
+                         break;
                  }
 
-                 pin_fails_ = 0;
                  String token = newToken(now);
                  char buf[80];
                  snprintf(buf, sizeof(buf), "{\"token\":\"%s\",\"expires_s\":%d}", token.c_str(), TOKEN_TTL_S);
@@ -491,8 +544,16 @@ void WebApi::setupRoutes() {
                  }
                  if (!checkBodySize(req, 1024)) return;
 
-                 Config next = config_;
+                 Tuning next;
+                 if (xSemaphoreTake(status_mutex_, portMAX_DELAY) == pdTRUE) {
+                     next = config_;
+                     xSemaphoreGive(status_mutex_);
+                 }
+                 // `changed` drives the log line and nothing else; only the
+                 // five delay/trip fields need pushing into the state machine,
+                 // so a new_pin-only POST must not raise `tuning_changed`.
                  bool changed = false;
+                 bool tuning_changed = false;
 
                  if (json.containsKey("exit_delay_s")) {
                      int v = json["exit_delay_s"] | -1;
@@ -502,6 +563,7 @@ void WebApi::setupRoutes() {
                      }
                      next.exit_delay_s = (uint16_t)v;
                      changed = true;
+                     tuning_changed = true;
                  }
                  if (json.containsKey("entry_delay_s")) {
                      int v = json["entry_delay_s"] | -1;
@@ -511,6 +573,7 @@ void WebApi::setupRoutes() {
                      }
                      next.entry_delay_s = (uint16_t)v;
                      changed = true;
+                     tuning_changed = true;
                  }
                  if (json.containsKey("trip_min_cm")) {
                      int v = json["trip_min_cm"] | -1;
@@ -520,6 +583,7 @@ void WebApi::setupRoutes() {
                      }
                      next.trip_min_cm = (uint16_t)v;
                      changed = true;
+                     tuning_changed = true;
                  }
                  if (json.containsKey("trip_pct")) {
                      int v = json["trip_pct"] | -1;
@@ -529,6 +593,7 @@ void WebApi::setupRoutes() {
                      }
                      next.trip_pct = (uint8_t)v;
                      changed = true;
+                     tuning_changed = true;
                  }
                  if (json.containsKey("trip_samples")) {
                      int v = json["trip_samples"] | -1;
@@ -538,6 +603,7 @@ void WebApi::setupRoutes() {
                      }
                      next.trip_samples = (uint8_t)v;
                      changed = true;
+                     tuning_changed = true;
                  }
                  if (json.containsKey("new_pin")) {
                      const char* new_pin = json["new_pin"] | "";
@@ -559,7 +625,11 @@ void WebApi::setupRoutes() {
                  }
 
                  if (changed) {
-                     config_ = next;
+                     if (xSemaphoreTake(status_mutex_, portMAX_DELAY) == pdTRUE) {
+                         config_ = next;
+                         if (tuning_changed) tuning_dirty_ = true;
+                         xSemaphoreGive(status_mutex_);
+                     }
                      logAndPush("config_changed", "web", "");
                  }
                  sendConfig(req);

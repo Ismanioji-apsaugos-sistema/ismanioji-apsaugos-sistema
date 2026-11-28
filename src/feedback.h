@@ -26,6 +26,11 @@ public:
 
     void apply(State state, uint32_t now_ms, uint32_t state_entered_ms, const FeedbackInfo& info);
 
+    // Countdown animations are drawn against the same delays the state machine
+    // counts, so a web config change has to reach both. Set from main.cpp's
+    // loop(); see StateMachine::setTuning() for the threading rule.
+    void setTuning(const Tuning& t) { tuning_ = t; }
+
     // One-shot overlays triggered by NFC events; `apply()` shows them until
     // their timer runs out, then falls back to the state pattern.
     void cardAccepted(uint32_t now_ms, const char* label);
@@ -40,6 +45,8 @@ public:
     void silenceBuzzer();
 
 private:
+    Tuning tuning_;
+
     Adafruit_NeoPixel ring_{16, 18, NEO_GRB + NEO_KHZ800};
     Adafruit_SSD1306 oled_{128, 64, &Wire, -1};
 

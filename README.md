@@ -26,7 +26,7 @@ goes in `.envrc.local`, which is git-ignored.
 ## Build
 
 ```
-pio run 2>&1 | tail -40          # builds both envs: esp32-s3, esp32-s3-debug
+pio run 2>&1 | tail -40
 ```
 
 ## Simulate
@@ -68,6 +68,10 @@ GET endpoints are open.
   do survive a `!reboot` debug command within the same session).
 - **The range sensor is a stand-in for a real LiDAR**, not a real one: either
   an HC-SR04 ultrasonic chip or a UART LiDAR custom chip, both simulated.
-- `POST /api/config`'s delay/trip fields are accepted and stored but not
-  (yet) wired into `StateMachine`'s runtime behavior — see `PROGRESS.md`
-  Blockers.
+- **Runtime config is RAM-only.** `POST /api/config`'s delay/trip changes
+  take effect immediately but are not persisted, so a restart comes back up
+  on `config.h`'s defaults.
+- **The serial console is a privileged interface.** `!debug <pin>` unlocks
+  commands that can add/remove cards and clear the event log. It takes the
+  same PIN and lockout as the web UI, but anyone with physical serial access
+  can attempt it.

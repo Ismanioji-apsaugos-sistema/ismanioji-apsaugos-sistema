@@ -63,7 +63,7 @@ uint16_t StateMachine::baselineMedian() const {
 void StateMachine::tryFinishExitDelay(uint32_t now_ms, std::vector<Effect>& out) {
     if (state_ != State::ExitDelay) return;
     uint32_t elapsed = now_ms - state_entered_ms_;  // wrap-safe under uint32_t arithmetic
-    if (elapsed < (uint32_t)EXIT_DELAY_S * 1000) return;
+    if (elapsed < (uint32_t)tuning_.exit_delay_s * 1000) return;
 
     if (baseline_count_ >= BASELINE_MIN_SAMPLES) {
         uint16_t baseline = baselineMedian();
@@ -72,7 +72,7 @@ void StateMachine::tryFinishExitDelay(uint32_t now_ms, std::vector<Effect>& out)
     }
 
     grace_started_ = true;
-    if (elapsed >= (uint32_t)EXIT_DELAY_S * 1000 + EXIT_GRACE_MS) {
+    if (elapsed >= (uint32_t)tuning_.exit_delay_s * 1000 + EXIT_GRACE_MS) {
         Effect fault;
         fault.kind = Effect::Log;
         fault.log_type = Effect::LogType::SensorFault;
@@ -115,7 +115,7 @@ void StateMachine::handleTick(const Input& in, std::vector<Effect>& out) {
             tryFinishExitDelay(in.now_ms, out);
             break;
         case State::EntryDelay:
-            if (in.now_ms - state_entered_ms_ >= (uint32_t)ENTRY_DELAY_S * 1000) {
+            if (in.now_ms - state_entered_ms_ >= (uint32_t)tuning_.entry_delay_s * 1000) {
                 enterState(State::Alarm, Src::System, in.now_ms, out);
             }
             break;
@@ -136,8 +136,8 @@ void StateMachine::handleRange(const Input& in, std::vector<Effect>& out) {
 
     uint16_t d = in.r.cm;
     uint16_t diff = (d > baseline_cm_) ? (uint16_t)(d - baseline_cm_) : (uint16_t)(baseline_cm_ - d);
-    uint16_t pct = (uint16_t)(((uint32_t)baseline_cm_ * TRIP_PCT) / 100);
-    uint16_t threshold = pct > TRIP_MIN_CM ? pct : TRIP_MIN_CM;
+    uint16_t pct = (uint16_t)(((uint32_t)baseline_cm_ * tuning_.trip_pct) / 100);
+    uint16_t threshold = pct > tuning_.trip_min_cm ? pct : tuning_.trip_min_cm;
 
     if (diff > threshold) {
         trip_streak_++;
@@ -145,7 +145,7 @@ void StateMachine::handleRange(const Input& in, std::vector<Effect>& out) {
         trip_streak_ = 0;
     }
 
-    if (trip_streak_ >= TRIP_SAMPLES) {
+    if (trip_streak_ >= tuning_.trip_samples) {
         trip_streak_ = 0;
         enterState(State::EntryDelay, Src::Sensor, in.now_ms, out, 0, d, false);
     }

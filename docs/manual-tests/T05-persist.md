@@ -7,25 +7,24 @@ monitor, which isn't one of those step types (and CLAUDE.md says not to
 invent one), so this manual run is the only place they're exercised until
 T08 fetches the real `serial-input`-equivalent syntax.
 
-Status: **unverified** · Firmware: default (LiDAR) build, built with
-`-DDEBUG_CMDS` (the `esp32-s3-debug` env — release `esp32-s3` no longer
-defines it) · Last updated 2026-11-28
+Status: **unverified** · Firmware: default (LiDAR) build, plain `pio run`
+(T09 dropped the `esp32-s3-debug` env; debug commands are in every build and
+unlocked at runtime) · Last updated 2026-11-28
 
 ## Setup
 
-1. `pio run -e esp32-s3-debug`.
-2. **Point `wokwi.toml` at that build before starting the simulator**: change
-   its `firmware` and `elf` lines to `.pio/build/esp32-s3-debug/firmware.bin`
-   and `.pio/build/esp32-s3-debug/firmware.elf`, and revert both when you're
-   done. `wokwi.toml` names exactly one build directory and it is the release
-   one (`.pio/build/esp32-s3/`), which since the `DEBUG_CMDS` env split
-   contains no debug commands at all — skip this step and the simulator boots
-   the release binary with no warning, every `!` command below does nothing,
-   and steps 4-11 look like a FAIL. (Permanent fix is owed; see Blockers in
-   `PROGRESS.md`.)
-3. Open the folder in VS Code → Command Palette → **Wokwi: Start Simulator**.
-4. Keep the serial monitor visible and focused — steps 4-11 require typing a
-   line and pressing Enter in it.
+1. `pio run` — no special env, and no `wokwi.toml` edit. (Until T09 the debug
+   commands lived behind `-DDEBUG_CMDS` in a second env that `wokwi.toml`
+   could not point at, so this step used to need hand-editing it.)
+2. Open the folder in VS Code → Command Palette → **Wokwi: Start Simulator**.
+3. Keep the serial monitor visible and focused — the steps below require
+   typing a line and pressing Enter in it.
+4. **Unlock the debug commands first**: type `!debug 1234` (the default PIN
+   from `config.h`) and expect `[DEBUG] enabled`. They are inert until this
+   succeeds — every `!` command answers `[DEBUG] locked (send '!debug <pin>'
+   first)` — because they can add/remove cards and clear the audit log, which
+   spec 06 requires a PIN for. A wrong PIN counts toward the same lockout as
+   the web UI.
 
 ## Steps
 

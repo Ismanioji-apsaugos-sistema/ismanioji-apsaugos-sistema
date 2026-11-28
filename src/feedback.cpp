@@ -102,7 +102,7 @@ void Feedback::renderRing(State state, uint32_t now_ms, uint32_t state_entered_m
             ringFill(COLOR_GREEN_DIM);
             break;
         case State::ExitDelay: {
-            uint32_t total = (uint32_t)EXIT_DELAY_S * 1000;
+            uint32_t total = (uint32_t)tuning_.exit_delay_s * 1000;
             ringProgress((float)elapsed / (float)total, COLOR_AMBER);
             break;
         }
@@ -143,7 +143,7 @@ void Feedback::renderBuzzer(State state, uint32_t now_ms, uint32_t state_entered
             noTone(BUZZER_PIN);
             break;
         case State::ExitDelay: {
-            uint32_t total = (uint32_t)EXIT_DELAY_S * 1000;
+            uint32_t total = (uint32_t)tuning_.exit_delay_s * 1000;
             uint32_t remaining = (elapsed < total) ? (total - elapsed) : 0;
             uint32_t period = (remaining <= 5000) ? 500 : 1000;
             if (elapsed % period < 80) {
@@ -195,7 +195,7 @@ void Feedback::renderOled(State state, uint32_t now_ms, uint32_t state_entered_m
             snprintf(line3, sizeof(line3), "d=%ucm", info.distance_cm);
             break;
         case State::ExitDelay: {
-            uint32_t total = (uint32_t)EXIT_DELAY_S * 1000;
+            uint32_t total = (uint32_t)tuning_.exit_delay_s * 1000;
             uint32_t remaining_s = (elapsed < total) ? (total - elapsed + 999) / 1000 : 0;
             snprintf(line1, sizeof(line1), "ARMING %us", (unsigned)remaining_s);
             break;
@@ -206,7 +206,7 @@ void Feedback::renderOled(State state, uint32_t now_ms, uint32_t state_entered_m
             snprintf(line3, sizeof(line3), "base=%ucm", info.baseline_cm);
             break;
         case State::EntryDelay: {
-            uint32_t total = (uint32_t)ENTRY_DELAY_S * 1000;
+            uint32_t total = (uint32_t)tuning_.entry_delay_s * 1000;
             uint32_t remaining_s = (elapsed < total) ? (total - elapsed + 999) / 1000 : 0;
             snprintf(line1, sizeof(line1), "ENTER CODE %us", (unsigned)remaining_s);
             break;

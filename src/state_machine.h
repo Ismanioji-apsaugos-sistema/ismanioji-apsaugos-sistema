@@ -55,6 +55,15 @@ class StateMachine {
     // call's effects — callers must not expect accumulation across calls.
     void handle(const Input& in, std::vector<Effect>& out);
 
+    // Additive: the delay/trip parameters this machine runs on. Defaults to
+    // config.h's compile-time values, so a default-constructed StateMachine
+    // (every host test, and boot before any web request) behaves exactly as
+    // before. main.cpp calls setTuning() when `POST /api/config` changes them;
+    // nothing here is thread-aware, so only the task that owns the state
+    // machine may call it -- same rule as handle().
+    void setTuning(const Tuning& t) { tuning_ = t; }
+    const Tuning& tuning() const { return tuning_; }
+
     State state() const { return state_; }
     // Additive accessor (main.cpp/T04 needs it to animate feedback relative
     // to how long the current state has been active); no behaviour change.
@@ -63,6 +72,7 @@ class StateMachine {
   private:
     State state_ = State::Disarmed;
     uint32_t state_entered_ms_ = 0;
+    Tuning tuning_;
 
     // EXIT_DELAY baseline capture. Timing is elapsed-since-`state_entered_ms_`
     // (wrap-safe under unsigned subtraction), never an absolute deadline.

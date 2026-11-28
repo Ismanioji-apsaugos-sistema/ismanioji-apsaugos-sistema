@@ -265,12 +265,46 @@ void handleCardEvent(const SensorEvent& ev) {
     }
 }
 
-#ifdef DEBUG_CMDS
-// Debug-only serial commands (never compiled into a release build) so the
-// sim can exercise persistence and the log ring without a web UI, which
-// doesn't exist until T06. See docs/manual-tests/T05-persist.md.
+// Debug serial commands, so the sim can exercise persistence and the log ring
+// by hand. Compiled into every build but inert until unlocked with the PIN
+// (`!debug <pin>`), for two reasons:
+//  - wokwi.toml can only name one firmware path, so the old `-DDEBUG_CMDS`
+//    second env had to be hand-edited in before every manual test and
+//    silently booted the wrong binary when that was forgotten. One binary
+//    removes that footgun (PROGRESS.md Blockers).
+//  - `!addcard`/`!removecard`/`!clearlog` change the card allow-list and the
+//    audit log, which spec 06 requires a PIN for. Serial access must not be a
+//    PIN-free bypass of the web UI's auth (T05 review R3), so the unlock goes
+//    through WebApi::tryPin() and shares its lockout counters.
+// The PIN itself is never echoed back. See docs/manual-tests/T05-persist.md.
+bool g_debug_cmds = false;
+
 void handleDebugLine(const String& line) {
-    if (line == "!reboot") {
+    if (line.startsWith("!debug ") && line != "!debug off") {
+        String pin = line.substring(7);
+        pin.trim();
+        switch (web_api.tryPin(pin.c_str(), "system", "serial")) {
+            case WebApi::PinResult::Ok:
+                g_debug_cmds = true;
+                Serial.println("[DEBUG] enabled");
+                break;
+            case WebApi::PinResult::LockedOut:
+                Serial.println("[DEBUG] locked out");
+                break;
+            case WebApi::PinResult::BadPin:
+                Serial.println("[DEBUG] bad pin");
+                break;
+        }
+        return;
+    }
+    if (!g_debug_cmds) {
+        Serial.println("[DEBUG] locked (send '!debug <pin>' first)");
+        return;
+    }
+    if (line == "!debug off") {
+        g_debug_cmds = false;
+        Serial.println("[DEBUG] disabled");
+    } else if (line == "!reboot") {
         Serial.println("[DEBUG] rebooting");
         delay(20);  // let the line above drain before the UART resets
         ESP.restart();
@@ -324,9 +358,10 @@ void handleDebugLine(const String& line) {
             event_log.clear();
         }
         Serial.println("[DEBUG] clearlog done");
+    } else {
+        Serial.println("[DEBUG] unknown command");
     }
 }
-#endif
 
 }  // namespace
 
@@ -360,13 +395,11 @@ void setup() {
 }
 
 void loop() {
-#ifdef DEBUG_CMDS
     if (Serial.available()) {
         String line = Serial.readStringUntil('\n');
         line.trim();
-        if (line.length() > 0) handleDebugLine(line);
+        if (line.startsWith("!")) handleDebugLine(line);
     }
-#endif
 
     SensorEvent ev;
     while (xQueueReceive(sensor_queue, &ev, 0) == pdTRUE) {
@@ -383,10 +416,10 @@ void loop() {
                 status.state = state_machine.state();
                 uint32_t elapsed = ev.now_ms - state_machine.stateEnteredMs();
                 if (status.state == State::ExitDelay) {
-                    uint32_t total = (uint32_t)EXIT_DELAY_S * 1000;
+                    uint32_t total = (uint32_t)state_machine.tuning().exit_delay_s * 1000;
                     status.remaining_ms = elapsed < total ? total - elapsed : 0;
                 } else if (status.state == State::EntryDelay) {
-                    uint32_t total = (uint32_t)ENTRY_DELAY_S * 1000;
+                    uint32_t total = (uint32_t)state_machine.tuning().entry_delay_s * 1000;
                     status.remaining_ms = elapsed < total ? total - elapsed : 0;
                 }
                 status.distance_cm = g_last_sample.valid ? g_last_sample.cm : 0;
@@ -417,6 +450,18 @@ void loop() {
                 handleCardEvent(ev);
                 break;
         }
+    }
+
+    // A `POST /api/config` change reaches real behaviour only here: the web
+    // handler runs on AsyncTCP's task and must not write the state machine
+    // directly (docs/spec/13-layout.md).
+    // No serial line of its own: docs/spec/16-serial.md defines no [CONFIG]
+    // line, and the change is already echoed as `[LOG] type=config_changed`
+    // by the handler. Verify the effect through behaviour or GET /api/config.
+    Tuning tuning;
+    if (web_api.takeTuning(tuning)) {
+        state_machine.setTuning(tuning);
+        feedback.setTuning(tuning);
     }
 
     WebCommand cmd;

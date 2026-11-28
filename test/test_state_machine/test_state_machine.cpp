@@ -727,6 +727,117 @@ void test_handle_clears_out_each_call() {
     TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[1].kind);
 }
 
+// --- Runtime tuning (POST /api/config -> StateMachine::setTuning) ---
+
+void test_tuning_defaults_match_config_macros() {
+    StateMachine sm;
+    TEST_ASSERT_EQUAL_UINT16(EXIT_DELAY_S, sm.tuning().exit_delay_s);
+    TEST_ASSERT_EQUAL_UINT16(ENTRY_DELAY_S, sm.tuning().entry_delay_s);
+    TEST_ASSERT_EQUAL_UINT16(TRIP_MIN_CM, sm.tuning().trip_min_cm);
+    TEST_ASSERT_EQUAL_UINT8(TRIP_PCT, sm.tuning().trip_pct);
+    TEST_ASSERT_EQUAL_UINT8(TRIP_SAMPLES, sm.tuning().trip_samples);
+}
+
+// A shortened exit_delay_s must actually arm earlier: the regression this
+// guards is the web layer validating the field and then dropping it.
+void test_tuning_shorter_exit_delay_arms_earlier() {
+    StateMachine sm;
+    Tuning t;
+    t.exit_delay_s = 5;
+    sm.setTuning(t);
+
+    std::vector<Effect> out;
+    sm.handle(mkArm(Src::Card, 0), out);
+    out.clear();
+    for (int i = 0; i < BASELINE_SAMPLES; i++) {
+        sm.handle(mkRange(100 + i, 200), out);
+        out.clear();
+    }
+    sm.handle(mkTick(5000 - 1), out);
+    TEST_ASSERT_EQUAL(State::ExitDelay, sm.state());
+    out.clear();
+    sm.handle(mkTick(5000), out);
+    TEST_ASSERT_EQUAL(State::Armed, sm.state());
+}
+
+void test_tuning_shorter_entry_delay_alarms_earlier() {
+    StateMachine sm;
+    Tuning t;
+    t.entry_delay_s = 2;
+    sm.setTuning(t);
+
+    uint32_t armedAt = 0;
+    {
+        std::vector<Effect> out;
+        sm.handle(mkArm(Src::Card, 0), out);
+        out.clear();
+        for (int i = 0; i < BASELINE_SAMPLES; i++) {
+            sm.handle(mkRange(100 + i, 200), out);
+            out.clear();
+        }
+        armedAt = (uint32_t)EXIT_DELAY_S * 1000;
+        sm.handle(mkTick(armedAt), out);
+    }
+    TEST_ASSERT_EQUAL(State::Armed, sm.state());
+
+    std::vector<Effect> out;
+    for (int i = 0; i < TRIP_SAMPLES; i++) {
+        sm.handle(mkRange(armedAt + 100 + i, 100), out);
+        out.clear();
+    }
+    TEST_ASSERT_EQUAL(State::EntryDelay, sm.state());
+
+    // Read the real entry time rather than recomputing it: the trip lands on
+    // the TRIP_SAMPLES'th sample, not one past it.
+    uint32_t entryAt = sm.stateEnteredMs();
+    sm.handle(mkTick(entryAt + 2000 - 1), out);
+    TEST_ASSERT_EQUAL(State::EntryDelay, sm.state());
+    out.clear();
+    sm.handle(mkTick(entryAt + 2000), out);
+    TEST_ASSERT_EQUAL(State::Alarm, sm.state());
+}
+
+// trip_samples=1 must trip on the first breaching sample instead of the third.
+void test_tuning_trip_samples_one_trips_immediately() {
+    StateMachine sm;
+    Tuning t;
+    t.trip_samples = 1;
+    sm.setTuning(t);
+
+    uint32_t armedAt = armWithBaseline(sm, 200);
+    TEST_ASSERT_EQUAL(State::Armed, sm.state());
+
+    std::vector<Effect> out;
+    sm.handle(mkRange(armedAt + 10, 100), out);
+    TEST_ASSERT_EQUAL(State::EntryDelay, sm.state());
+}
+
+// trip_pct raised so the percentage term (200 * 60% = 120) dominates: a 50 cm
+// change that trips on the default 15% must no longer trip.
+void test_tuning_higher_trip_pct_ignores_small_change() {
+    StateMachine sm;
+    Tuning t;
+    t.trip_pct = 60;
+    sm.setTuning(t);
+
+    uint32_t armedAt = armWithBaseline(sm, 200);
+    TEST_ASSERT_EQUAL(State::Armed, sm.state());
+
+    std::vector<Effect> out;
+    for (int i = 0; i < 10; i++) {
+        sm.handle(mkRange(armedAt + 10 + i, 150), out);
+        out.clear();
+    }
+    TEST_ASSERT_EQUAL(State::Armed, sm.state());
+
+    // 200 -> 60 is a 140 cm change, past the 120 cm threshold.
+    for (int i = 0; i < TRIP_SAMPLES; i++) {
+        sm.handle(mkRange(armedAt + 100 + i, 60), out);
+        out.clear();
+    }
+    TEST_ASSERT_EQUAL(State::EntryDelay, sm.state());
+}
+
 int main() {
     UNITY_BEGIN();
 
@@ -775,6 +886,12 @@ int main() {
     RUN_TEST(test_learn_input_in_alarm_is_restricted_to_disarmed);
 
     RUN_TEST(test_handle_clears_out_each_call);
+
+    RUN_TEST(test_tuning_defaults_match_config_macros);
+    RUN_TEST(test_tuning_shorter_exit_delay_arms_earlier);
+    RUN_TEST(test_tuning_shorter_entry_delay_alarms_earlier);
+    RUN_TEST(test_tuning_trip_samples_one_trips_immediately);
+    RUN_TEST(test_tuning_higher_trip_pct_ignores_small_change);
 
     return UNITY_END();
 }
