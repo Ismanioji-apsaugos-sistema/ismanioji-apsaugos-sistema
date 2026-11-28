@@ -77,7 +77,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 |---|---|---|---|
 | T02 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 4 / 8 | fixed (7 of 8) — #2 DISPUTED (chip.json has no `value` field; see Decisions), 2 left as-is by design |
 | T03 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 5 / 8 | fixed (12 of 13) — #6 ("409-style result") deferred to T06, see Blockers |
-| T04 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 2 | fixed (3 of 3) — see Decisions |
+| T04 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 2 | fixed (3 of 3), commit 351e68f — see Decisions |
 
 ## Handoff notes (newest last, 3 lines each)
 - T00 (2026-11-27): `src/main.cpp` serves a 2-LED toggle page via synchronous `WebServer` (not Async — Wokwi's example repo's actual sketch is sync despite its name/lib_deps, and async failed in the user's test). LEDs are on GPIO 2/3 to stay clear of pins T01's full diagram needs (4/5 OLED, 9-13 RFID, 15/16 range, 17 buzzer, 18 ring).
