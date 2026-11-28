@@ -40,6 +40,7 @@ struct SensorEvent {
 };
 
 QueueHandle_t sensor_queue = nullptr;
+uint32_t g_dropped_events = 0;
 
 const char* findCardLabel(const char* uid_hex) {
     for (const SeedCard& c : SEED_CARDS) {
@@ -55,7 +56,7 @@ void sensingTask(void*) {
         SensorEvent tick{};
         tick.kind = SensorEvent::kTick;
         tick.now_ms = now;
-        xQueueSend(sensor_queue, &tick, 0);
+        if (xQueueSend(sensor_queue, &tick, 0) != pdTRUE) ++g_dropped_events;
 
         RangeSample sample;
         if (range_sensor.poll(sample)) {
@@ -63,14 +64,14 @@ void sensingTask(void*) {
             ev.kind = SensorEvent::kRange;
             ev.range = sample;
             ev.now_ms = now;
-            xQueueSend(sensor_queue, &ev, 0);
+            if (xQueueSend(sensor_queue, &ev, 0) != pdTRUE) ++g_dropped_events;
         }
 
         if (range_sensor.takeFaultEvent()) {
             SensorEvent ev{};
             ev.kind = SensorEvent::kFault;
             ev.now_ms = now;
-            xQueueSend(sensor_queue, &ev, 0);
+            if (xQueueSend(sensor_queue, &ev, 0) != pdTRUE) ++g_dropped_events;
         }
 
         Uid uid;
@@ -82,7 +83,7 @@ void sensingTask(void*) {
             const char* label = findCardLabel(ev.uid_hex);
             ev.known = label != nullptr;
             if (label) strncpy(ev.label, label, sizeof(ev.label) - 1);
-            xQueueSend(sensor_queue, &ev, 0);
+            if (xQueueSend(sensor_queue, &ev, 0) != pdTRUE) ++g_dropped_events;
         }
 
         vTaskDelay(pdMS_TO_TICKS(1000 / SAMPLE_HZ));
@@ -113,6 +114,7 @@ const char* srcName(Src s) {
 uint32_t g_log_seq = 0;
 uint16_t g_baseline_cm = 0;
 uint16_t g_trip_cm = 0;
+bool g_entry_was_fault = false;
 RangeSample g_last_sample = {0, 0, false, 0};
 char g_ip[16] = "0.0.0.0";
 
@@ -131,9 +133,11 @@ void applyEffects(const std::vector<Effect>& effects, uint32_t now_ms) {
                 } else if (e.to_state == State::EntryDelay) {
                     if (e.fault) {
                         Serial.print(" fault=true");
+                        g_entry_was_fault = true;
                     } else {
                         Serial.printf(" d=%u", e.trip_d_cm);
                         g_trip_cm = e.trip_d_cm;
+                        g_entry_was_fault = false;
                     }
                 }
                 Serial.println();
@@ -198,6 +202,9 @@ void setup() {
     Serial.printf("[BOOT] alarm v0.1 ip=%s\n", g_ip);
 
     sensor_queue = xQueueCreate(32, sizeof(SensorEvent));
+    // Pinned to core 1, but Arduino's own loop() task (running StateMachine::handle()/
+    // Feedback::apply()) also defaults to core 1, so this isn't yet the two-core split
+    // spec 09 implies. Revisit when T06 adds the web server (spec 09 puts it on core 0).
     xTaskCreatePinnedToCore(sensingTask, "sensing", 4096, nullptr, 1, nullptr, 1);
 }
 
@@ -235,6 +242,7 @@ void loop() {
     info.distance_cm = g_last_sample.valid ? g_last_sample.cm : 0;
     info.baseline_cm = g_baseline_cm;
     info.trip_cm = g_trip_cm;
+    info.entry_was_fault = g_entry_was_fault;
     info.ip = g_ip;
     feedback.apply(state_machine.state(), millis(), state_machine.stateEnteredMs(), info);
 }

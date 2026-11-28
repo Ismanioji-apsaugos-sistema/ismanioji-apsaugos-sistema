@@ -8,7 +8,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T01 | Peripheral bring-up + card UIDs | sonnet / medium | none | done | af34c0a | 2026-11-27 |
 | T02 | LiDAR chip + UART driver | opus / high | full | fixing | 808746a | 2026-11-28 |
 | T03 | State machine + host tests | sonnet / high | full | done | 2a7fe3b | 2026-11-28 |
-| T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | reviewed | 3625396 | 2026-11-28 |
+| T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | done | 3625396 | 2026-11-28 |
 | T05 | Card store + event log | sonnet / medium | lite | todo | | |
 | T06 | Web API, auth, SSE | sonnet / high | full | todo | | |
 | T07 | Web UI page | sonnet / medium | none | todo | | |
@@ -56,7 +56,9 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 - 2026-11-28 (T04): `test/scenarios/smoke.test.yaml` drives `rfid1` with `set-control` `card`/`tagPresent`, inferred from T01's task file (which told `doc-fetcher` to extract "card index, tagPresent" from `board-mfrc522`'s docs) since T01's own PROGRESS notes never recorded the exact control names it found. This is a guess layered on an already-unverified scenario; the runnable twin `docs/manual-tests/T04-smoke.md` tells the user to find the real controls by looking at the part in the simulator rather than trusting the YAML.
 - 2026-11-28 (T03-fix): `StateMachine::handleLearn` now gates `Input::Learn` to `State::Disarmed` only — a `Learn` input in EXIT_DELAY/ARMED/ENTRY_DELAY/ALARM now emits nothing (new test: `test_learn_input_in_alarm_is_restricted_to_disarmed`). Reasoning: letting a card get learned while the system is armed, in a delay window, or alarming would itself be a bypass channel for whoever is already inside that window; spec 03 is silent but gives no reason to allow it, and who's authorised to *invoke* learn mode at all is still T06's job upstream of this state gate.
 - 2026-11-28 (T03-fix): proposed spec-16 addition for a fault-driven ARMED→ENTRY_DELAY trip (`Effect::fault=true`, `trip_d_cm=0`, no measured distance to print): `[STATE] ARMED->ENTRY_DELAY src=sensor fault=1` (no `d=` field). Added to the list of spec-16 additions already owed from T02 (`[SENSOR] ok=<bool> reason=<id>` and `[BOOT] alarm v0.1 ip=<ip>`, see T02-fix entry above) and to spec-13's owed `Input::Kind` update below — one future task should close all of these at once.
-- 
+- 2026-11-28 (T04-fix): `g_entry_was_fault` (file-scope `bool` in `main.cpp`) now tracks whether the current/last `Armed->EntryDelay` transition was fault-driven (`Effect::fault`) rather than a measured trip, and is threaded through `FeedbackInfo::entry_was_fault` into `Feedback::renderOled`. On `State::Alarm`, the OLED prints `FAULT` instead of `trig=<cm>` when the entry that led here had no real measured distance — previously it showed the stale/zero `g_trip_cm` from whatever the last *real* trip was, misleadingly implying a measured trigger.
+- 2026-11-28 (T04-fix): noted but not fixed — `sensingTask` (core 1) and Arduino's own `loop()` task (also core 1 by default) currently share a core, so the sensing+NFC/state-machine split isn't yet the two-core layout spec 09 implies. Comment added at the `xTaskCreatePinnedToCore` call; revisit when T06 adds the web server (spec 09 puts it on core 0) and an explicit core assignment becomes worth doing.
+- 2026-11-28 (T04-fix): added `g_dropped_events` (file-scope `uint32_t` in `main.cpp`), incremented whenever any of the four `xQueueSend(sensor_queue, ...)` calls in `sensingTask` returns non-`pdTRUE`. Nothing reads it yet (queue is sized 32 and `SAMPLE_HZ` is low enough that backpressure hasn't been observed) — kept as a real counter rather than a comment so a future task (T05 log, or a web `/status` field in T06) has something to surface instead of starting from nothing.
 
 ## Blockers / open questions
 - 2026-11-28 (T02): `test/scenarios/lidar.test.yaml` cannot be run here — `wokwi-cli . --scenario ...` dies with `API Error: Unauthorized` because `WOKWI_CLI_TOKEN` in `.envrc.local` is the 499-char VS Code license, not a `wok_...` CI token (free plan has no CI token). The scenario's step keys *are* validated locally (the CLI validates YAML before connecting: `set-control` takes `part-id` / `name` / `value`), but the asserted serial lines are unverified. Verification path on the free plan: run the sim in the VS Code Wokwi extension and watch the serial monitor.
@@ -75,7 +77,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 |---|---|---|---|
 | T02 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 4 / 8 | fixed (7 of 8) — #2 DISPUTED (chip.json has no `value` field; see Decisions), 2 left as-is by design |
 | T03 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 5 / 8 | fixed (12 of 13) — #6 ("409-style result") deferred to T06, see Blockers |
-| T04 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 2 | pending — `docs/reviews/T04-fix-prompt.md` |
+| T04 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 2 | fixed (3 of 3) — see Decisions |
 
 ## Handoff notes (newest last, 3 lines each)
 - T00 (2026-11-27): `src/main.cpp` serves a 2-LED toggle page via synchronous `WebServer` (not Async — Wokwi's example repo's actual sketch is sync despite its name/lib_deps, and async failed in the user's test). LEDs are on GPIO 2/3 to stay clear of pins T01's full diagram needs (4/5 OLED, 9-13 RFID, 15/16 range, 17 buzzer, 18 ring).

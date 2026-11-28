@@ -16,6 +16,7 @@ struct FeedbackInfo {
     uint16_t distance_cm = 0;
     uint16_t baseline_cm = 0;
     uint16_t trip_cm = 0;
+    bool entry_was_fault = false;
     const char* ip = "";
 };
 

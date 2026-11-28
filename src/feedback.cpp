@@ -213,7 +213,11 @@ void Feedback::renderOled(State state, uint32_t now_ms, uint32_t state_entered_m
         }
         case State::Alarm:
             strncpy(line1, "!! ALARM !!", sizeof(line1) - 1);
-            snprintf(line2, sizeof(line2), "trig=%ucm", info.trip_cm);
+            if (info.entry_was_fault) {
+                snprintf(line2, sizeof(line2), "FAULT");
+            } else {
+                snprintf(line2, sizeof(line2), "trig=%ucm", info.trip_cm);
+            }
             break;
     }
 
