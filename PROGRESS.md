@@ -13,7 +13,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T06 | Web API, auth, SSE | sonnet / high | full | done | 5ef3369 | 2026-11-28 |
 | T07 | Web UI page | sonnet / medium | none | done | 2795592 | 2026-11-28 |
 | T08 | Scenarios + REST tests | sonnet / medium | lite | done | ac6f6fb | 2026-11-28 |
-| T09 | Hardening + README | sonnet / low | none | done | PENDING | 2026-11-28 |
+| T09 | Hardening + README | sonnet / low | none | done | 7f8f43c | 2026-11-28 |
 | FINAL | Whole-project acceptance review | opus / high | n/a | todo | | |
 
 ## Environment constraints (permanent — do not retry)
