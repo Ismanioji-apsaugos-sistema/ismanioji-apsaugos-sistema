@@ -15,6 +15,10 @@ class EventLog {
 
     // type/src/detail are copied; src should be one of card/web/sensor/system
     // (docs/spec/08-event-log.md). Returns the assigned seq.
+    //
+    // All three are escaped for JSON ('"'/'\' escaped, control bytes dropped)
+    // and then clamped: type to 47 chars, src to 15, detail to 95. Longer
+    // values are truncated, never allowed to overflow the line buffer.
     uint32_t append(const char* type, const char* src, const char* detail);
 
     // Up to `limit` most recent entries with seq < before (0 = no filter),

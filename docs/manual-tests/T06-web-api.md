@@ -4,8 +4,9 @@ No `.test.yaml` here: everything below is `curl` against the sim's forwarded
 port, which has no confirmed `wokwi-cli` scenario step (same reason T05's
 serial-input steps are manual-only). Commands are in `docs/api-smoke.md`.
 
-Status: **unverified** · Firmware: default build (`-DDEBUG_CMDS` on, from
-`platformio.ini`) · Last updated 2026-11-28
+Status: **unverified** · Firmware: release build (`pio run`, env `esp32-s3`) —
+no `-DDEBUG_CMDS` needed, this test drives the device over HTTP only ·
+Last updated 2026-11-28
 
 ## Setup
 

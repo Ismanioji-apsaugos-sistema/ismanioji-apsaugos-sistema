@@ -14,8 +14,17 @@ defines it) · Last updated 2026-11-28
 ## Setup
 
 1. `pio run -e esp32-s3-debug`.
-2. Open the folder in VS Code → Command Palette → **Wokwi: Start Simulator**.
-3. Keep the serial monitor visible and focused — steps 5-9 require typing a
+2. **Point `wokwi.toml` at that build before starting the simulator**: change
+   its `firmware` and `elf` lines to `.pio/build/esp32-s3-debug/firmware.bin`
+   and `.pio/build/esp32-s3-debug/firmware.elf`, and revert both when you're
+   done. `wokwi.toml` names exactly one build directory and it is the release
+   one (`.pio/build/esp32-s3/`), which since the `DEBUG_CMDS` env split
+   contains no debug commands at all — skip this step and the simulator boots
+   the release binary with no warning, every `!` command below does nothing,
+   and steps 4-11 look like a FAIL. (Permanent fix is owed; see Blockers in
+   `PROGRESS.md`.)
+3. Open the folder in VS Code → Command Palette → **Wokwi: Start Simulator**.
+4. Keep the serial monitor visible and focused — steps 4-11 require typing a
    line and pressing Enter in it.
 
 ## Steps
@@ -30,7 +39,7 @@ defines it) · Last updated 2026-11-28
 | 6 | Type `!addcard CAFEBABE Guest` again, then type `!reboot` | `[DEBUG] addcard ... ok=1`; on reboot: `[BOOT] alarm v0.1 ip=<ip>` reappears | the device actually restarts (`ESP.restart()`) |
 | 7 | Type `!reboot`'s following boot, wait for it, then present the CAFEBABE card (if you still have the key fob/tag mapped — otherwise skip to step 8 and trust step 4's log) | n/a if skipped | — |
 | 8 | Type `!clearlog` and press Enter | `[DEBUG] clearlog done` | log starts empty (`count=0`) so the flood math below lands on a round number |
-| 9 | Type `!floodlog` and press Enter (takes a few seconds — 600 appends) | `[DEBUG] floodlog done count=500` | 600 appends over the 500 cap leave exactly 500 (`401 + ((0+600-501) mod 100) = 500`), oldest 100 dropped once |
+| 9 | Type `!floodlog` and press Enter (takes a few seconds — 600 appends). If any `[LOG]` line other than the flood's own appeared since step 8 (a sensor fault, a card tap, a web request), repeat step 8 first — the expected 500 assumes the log was empty when the flood started | `[DEBUG] floodlog done count=500` | 600 appends over the 500 cap leave exactly 500 (`401 + ((0+600-501) mod 100) = 500`), oldest 100 dropped once |
 | 10 | Type `!logstat` | `[DEBUG] logstat count=500` | count survives without a further reboot |
 | 11 | Type `!reboot`, wait for `[BOOT]`, then type `!logstat` | `[DEBUG] logstat count=500` (same number as step 10) | the log file, not just the in-RAM counter, survived the reboot — this is the actual persistence proof (Wokwi erases flash only between separate simulation runs, not on `ESP.restart()`) |
 

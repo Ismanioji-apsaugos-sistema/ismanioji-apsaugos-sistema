@@ -12,13 +12,15 @@ uint32_t parseSeq(const String& line) {
     return (uint32_t)line.substring(idx + 6).toInt();
 }
 
-// Escapes '"', '\', and strips '\n'/'\r' so `s` can sit inside a JSON string
-// without breaking the line or injecting a forged extra JSONL record.
+// Escapes '"'/'\' and drops every C0 control byte (plus DEL) so `s` can sit
+// inside a JSON string without breaking the line, injecting a forged extra
+// JSONL record, or producing a string RFC 8259 forbids (U+0000-U+001F must
+// be escaped; dropping them is simpler and loses nothing we log).
 void escapeJson(const char* s, char* out, size_t out_size) {
     size_t w = 0;
     for (size_t r = 0; s[r] != '\0' && w + 1 < out_size; r++) {
         char c = s[r];
-        if (c == '\n' || c == '\r') continue;
+        if ((unsigned char)c < 0x20 || (unsigned char)c == 0x7F) continue;
         if (c == '"' || c == '\\') {
             if (w + 2 >= out_size) break;
             out[w++] = '\\';
@@ -57,7 +59,11 @@ uint32_t EventLog::append(const char* type, const char* src, const char* detail)
     escapeJson(src, esc_src, sizeof(esc_src));
     escapeJson(detail, esc_detail, sizeof(esc_detail));
 
-    char line[160];
+    // Must hold the worst case, or snprintf truncates mid-string and writes a
+    // line with no closing quote/brace (tail() hands raw lines to the web API,
+    // which would then emit invalid JSON): 47 bytes of literal template + 10
+    // digits of seq + 10 of t + 47 + 15 + 95 of escaped fields = 224.
+    char line[256];
     snprintf(line, sizeof(line),
              "{\"seq\":%u,\"t\":%u,\"type\":\"%s\",\"source\":\"%s\",\"detail\":\"%s\"}",
              (unsigned)seq, (unsigned)t, esc_type, esc_src, esc_detail);
@@ -69,7 +75,12 @@ uint32_t EventLog::append(const char* type, const char* src, const char* detail)
         count_++;
     }
 
-    Serial.printf("[LOG] seq=%u t=%u type=%s src=%s detail=%s\n", (unsigned)seq, (unsigned)t, type, src, detail);
+    // Escaped copies, not the raw pointers: serial is what every wait-serial
+    // step and manual-test row asserts on, so a '\n' in `detail` must not be
+    // able to forge a second line there either. No format change (spec 16) --
+    // no current caller passes a character escapeJson() alters.
+    Serial.printf("[LOG] seq=%u t=%u type=%s src=%s detail=%s\n", (unsigned)seq, (unsigned)t, esc_type, esc_src,
+                  esc_detail);
 
     trimIfNeeded();
     return seq;
