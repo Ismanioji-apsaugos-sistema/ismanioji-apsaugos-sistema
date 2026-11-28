@@ -47,7 +47,9 @@ def merge_flash_image(source, target, env):
         "--chip", env.subst("$BOARD_MCU"),
         "merge-bin", "-o", out_path,
         "--flash-mode", "dio",
-        "--flash-size", "8MB",
+        # From the board config, not hardcoded: Wokwi simulates a 4 MB chip
+        # for this board and the merged image's header has to agree.
+        "--flash-size", env.BoardConfig().get("upload.flash_size", "4MB"),
     ]
     for offset, path in segments:
         args += [str(offset), path]

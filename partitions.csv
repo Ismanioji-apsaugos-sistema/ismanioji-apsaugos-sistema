@@ -1,0 +1,17 @@
+# Partition table for the Wokwi simulator, which gives this board a 4 MB flash
+# chip (0x400000) even though PlatformIO's esp32-s3-devkitc-1 board definition
+# is the -N8 (8 MB) variant. The stock default_8MB.csv puts app1 at 0x340000
+# +0x330000, past the end of a 4 MB chip, and the bootloader refuses it:
+#   E flash_parts: partition 3 invalid - offset 0x340000 size 0x330000
+#                  exceeds flash chip size 0x400000
+#
+# No OTA partition pair: nothing in this project does OTA, so app0 gets one
+# 2 MB slot (the app is ~1.05 MB) and spiffs takes the remaining ~1.9 MB for
+# LittleFS (/cards.bin, /card_labels.bin, /log.jsonl).
+#
+# name,     type, subtype,  offset,   size
+nvs,        data, nvs,      0x9000,   0x5000
+otadata,    data, ota,      0xe000,   0x2000
+app0,       app,  ota_0,    0x10000,  0x200000
+spiffs,     data, spiffs,   0x210000, 0x1E0000
+coredump,   data, coredump, 0x3F0000, 0x10000
