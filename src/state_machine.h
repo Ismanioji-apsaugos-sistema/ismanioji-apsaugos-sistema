@@ -54,6 +54,9 @@ class StateMachine {
     void handle(const Input& in, std::vector<Effect>& out);
 
     State state() const { return state_; }
+    // Additive accessor (main.cpp/T04 needs it to animate feedback relative
+    // to how long the current state has been active); no behaviour change.
+    uint32_t stateEnteredMs() const { return state_entered_ms_; }
 
   private:
     State state_ = State::Disarmed;

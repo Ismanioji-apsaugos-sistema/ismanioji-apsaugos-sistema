@@ -1,0 +1,64 @@
+name: smoke
+version: 1
+author: university security-system demo
+
+# End-to-end T04 path: card arms, baseline captured, a LiDAR move trips the
+# alarm, a second tap disarms. Unverified on this plan (no CI token — see
+# "Environment constraints" in PROGRESS.md); runnable twin is
+# docs/manual-tests/T04-smoke.md.
+#
+# card=0/tagPresent on rfid1 is our best inference from board-mfrc522's
+# docs (an index-selected preset card plus a presence flag) — T01 fetched
+# that page but didn't record the exact control names, so this pairing is
+# unverified along with everything else here.
+
+steps:
+  - wait-serial: "[BOOT] alarm v0.1"
+
+  # Tap card 0 (Alice, uid 01020304): DISARMED -> EXIT_DELAY
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[NFC] uid=01020304 result=ok"
+  - wait-serial: "[STATE] DISARMED->EXIT_DELAY src=card"
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 0
+
+  # Hold a steady distance so the 20-sample baseline is well-defined.
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 200
+  - wait-serial:
+      text: "[STATE] EXIT_DELAY->ARMED src=system baseline=200"
+      timeout: 25000
+
+  # Move the target: |80-200|=120 > max(20cm, 15%) -> trips after 3 samples.
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 80
+  - wait-serial: "[STATE] ARMED->ENTRY_DELAY src=sensor d=80"
+
+  # ENTRY_DELAY's 5 s runs out unanswered.
+  - wait-serial:
+      text: "[STATE] ENTRY_DELAY->ALARM src=system"
+      timeout: 7000
+
+  # Tap again: ALARM -> DISARMED, buzzer silenced.
+  - set-control:
+      part-id: rfid1
+      name: card
+      value: 0
+  - set-control:
+      part-id: rfid1
+      name: tagPresent
+      value: 1
+  - wait-serial: "[STATE] ALARM->DISARMED src=card"

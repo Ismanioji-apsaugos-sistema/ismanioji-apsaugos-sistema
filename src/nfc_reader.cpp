@@ -27,12 +27,5 @@ bool NfcReader::poll(Uid& out) {
     lastUid_ = uid;
     lastReadAt_ = now;
     out = uid;
-
-    char hex[21] = {0};
-    for (uint8_t i = 0; i < uid.size; i++) {
-        sprintf(hex + i * 2, "%02X", uid.bytes[i]);
-    }
-    Serial.printf("[NFC] uid=%s result=raw\n", hex);
-
     return true;
 }

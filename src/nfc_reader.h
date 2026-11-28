@@ -14,6 +14,14 @@ struct Uid {
         }
         return true;
     }
+
+    // `out` must hold at least 2*size+1 bytes.
+    void toHex(char* out) const {
+        for (uint8_t i = 0; i < size; i++) {
+            sprintf(out + i * 2, "%02X", bytes[i]);
+        }
+        out[size * 2] = '\0';
+    }
 };
 
 class NfcReader {
