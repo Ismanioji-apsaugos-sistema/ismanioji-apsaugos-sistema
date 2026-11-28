@@ -12,7 +12,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T05 | Card store + event log | sonnet / medium | lite | done | 1ec070d | 2026-11-28 |
 | T06 | Web API, auth, SSE | sonnet / high | full | done | 5ef3369 | 2026-11-28 |
 | T07 | Web UI page | sonnet / medium | none | done | 2795592 | 2026-11-28 |
-| T08 | Scenarios + REST tests | sonnet / medium | lite | built | PENDING_COMMIT | 2026-11-28 |
+| T08 | Scenarios + REST tests | sonnet / medium | lite | built | ac6f6fb | 2026-11-28 |
 | T09 | Hardening + README | sonnet / low | none | todo | | |
 | FINAL | Whole-project acceptance review | opus / high | n/a | todo | | |
 
