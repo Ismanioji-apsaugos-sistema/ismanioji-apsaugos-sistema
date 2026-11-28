@@ -108,6 +108,9 @@ static void on_uart_write_done(void *user_data) {
 
 void chip_init(void) {
   chip_state_t *chip = (chip_state_t *)calloc(1, sizeof(chip_state_t));
+  if (!chip) {
+    return;  // out of memory: a dereference here would trap with no diagnostic
+  }
   chip->rng = 0x1a2b3c4d;
 
   chip->attr_distance = attr_init("distance", 200);

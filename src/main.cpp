@@ -51,10 +51,12 @@ void loop() {
         lastPrintAt = now;
 
         if (range.sensorOk()) {
-            Serial.printf("[RANGE] cm=%u strength=%u valid=%s\n", sample.cm, sample.strength,
-                          sample.valid ? "true" : "false");
+            Serial.printf("[RANGE] cm=%u strength=%u valid=%s good=%u bad=%u\n", sample.cm,
+                          sample.strength, sample.valid ? "true" : "false",
+                          (unsigned)range.goodFrames(), (unsigned)range.badFrames());
         } else {
-            Serial.println("[RANGE] cm=0 strength=0 valid=false");
+            Serial.printf("[RANGE] cm=0 strength=0 valid=false good=%u bad=%u\n",
+                          (unsigned)range.goodFrames(), (unsigned)range.badFrames());
         }
 
         char line[24];

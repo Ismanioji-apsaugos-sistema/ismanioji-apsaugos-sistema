@@ -29,16 +29,20 @@ bool Hcsr04::poll(RangeSample& out) {
 
         uint32_t echo_us = pulseIn(echo_pin_, HIGH, HCSR04_TIMEOUT_US);
         if (echo_us > 0) {
+            good_frames_++;
             last_echo_ms_ = millis();
             sensor_ok_ = true;
             fault_logged_ = false;
+            fault_pending_ = false;  // the fault healed before anyone read it
 
             uint32_t cm = echo_us / 58;  // 343 m/s, round trip
             out.cm = (uint16_t)(cm > 0xFFFF ? 0xFFFF : cm);
             out.strength = 1000;  // no strength reading on this part
-            out.valid = out.cm >= 20 && out.cm <= 400;
+            out.valid = out.cm >= TRIP_MIN_CM && out.cm <= HCSR04_MAX_CM;
             out.ms = last_echo_ms_;
             got_sample = true;
+        } else {
+            bad_frames_++;  // no echo came back inside the timeout
         }
     }
 

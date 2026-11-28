@@ -11,6 +11,9 @@ steps:
       name: distance
       value: 200
   - wait-serial: "[RANGE] cm=200 strength=1000 valid=true"
+  # no frame has been dropped yet. `good=` is never asserted: its value depends
+  # on when the first 500 ms print lands relative to boot.
+  - wait-serial: "bad=0"
 
   - set-control:
       part-id: lidar1
@@ -19,17 +22,25 @@ steps:
   - wait-serial: "[RANGE] cm=80 strength=1000 valid=true"
 
   # noise jitters the distance and corrupts every 10th checksum: the driver
-  # must drop those frames and keep reporting
+  # must drop those frames and keep reporting. `cm=` jitters while noise is on,
+  # so the drop count is asserted on its own - one contiguous substring cannot
+  # span a jittering cm= and the bad= counter. "bad=1" matches any count whose
+  # digits start with 1 (1, 10-19, 100-...), i.e. non-zero, which the pre-noise
+  # output can never satisfy.
   - set-control:
       part-id: lidar1
       name: noise
       value: 20
-  - wait-serial: "strength=1000 valid=true"
-  - wait-serial: "strength=1000 valid=true"
+  - wait-serial: "bad=1"
   - set-control:
       part-id: lidar1
       name: noise
       value: 0
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 80
+  - wait-serial: "[RANGE] cm=80 strength=1000 valid=true"
 
   # below TRIP_MIN_CM the part reports strength 0, i.e. an invalid reading
   - set-control:
@@ -45,3 +56,22 @@ steps:
       value: 1
   - wait-serial: "[SENSOR] ok=false reason=sensor_fault"
   - wait-serial: "[RANGE] cm=0 strength=0 valid=false"
+
+  # recovery: frames resume and the sensor reports a valid reading again
+  - set-control:
+      part-id: lidar1
+      name: distance
+      value: 200
+  - set-control:
+      part-id: lidar1
+      name: fault
+      value: 0
+  - wait-serial: "[RANGE] cm=200 strength=1000 valid=true"
+
+  # and it must fault a second time, which only happens if the one-shot latch
+  # was re-armed on recovery
+  - set-control:
+      part-id: lidar1
+      name: fault
+      value: 1
+  - wait-serial: "[SENSOR] ok=false reason=sensor_fault"

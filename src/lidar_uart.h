@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+#include "config.h"
 #include "range_sensor.h"
 
 // TF-Luna-style UART LiDAR (the `tf-luna-sim` custom chip in simulation).
@@ -11,6 +12,9 @@
 #define LIDAR_FRAME_LEN 9
 // No checksum-good frame for this long means the sensor is gone.
 #define LIDAR_FAULT_MS 500
+// The chip sends frames at 100 Hz; samples are handed out at SAMPLE_HZ so both
+// range drivers feed the state machine at the same rate.
+#define LIDAR_SAMPLE_PERIOD_MS (1000 / SAMPLE_HZ)
 
 class LidarUart : public RangeSensor {
   public:
@@ -21,10 +25,9 @@ class LidarUart : public RangeSensor {
     bool poll(RangeSample& out) override;
     bool sensorOk() const override { return sensor_ok_; }
 
-
     // True once per transition into the faulty state, so the caller can log
     // `sensor_fault` exactly once.
-    bool takeFaultEvent();
+    bool takeFaultEvent() override;
     uint32_t badFrames() const { return bad_frames_; }
     uint32_t goodFrames() const { return good_frames_; }
 
@@ -35,6 +38,7 @@ class LidarUart : public RangeSensor {
     uint8_t buf_[LIDAR_FRAME_LEN];
     uint8_t len_ = 0;
     uint32_t last_frame_ms_ = 0;
+    uint32_t last_sample_ms_ = 0;
     uint32_t good_frames_ = 0;
     uint32_t bad_frames_ = 0;
     bool sensor_ok_ = false;

@@ -21,4 +21,9 @@ class RangeSensor {
     // Additive to the spec interface (default: always healthy). False when the
     // sensor itself stopped answering, not merely when a reading is invalid.
     virtual bool sensorOk() const { return true; }
+
+    // Additive too (default: never faults). True once per transition into the
+    // faulty state, so the caller can log `sensor_fault` exactly once. On the
+    // interface because arming decisions are made through a `RangeSensor&`.
+    virtual bool takeFaultEvent() { return false; }
 };
