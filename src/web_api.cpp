@@ -8,6 +8,7 @@
 
 #include "card_store.h"
 #include "config.h"
+#include "web_ui.h"
 
 namespace {
 
@@ -255,7 +256,7 @@ void WebApi::setupRoutes() {
         [this](AsyncWebServerRequest* req) { sendError(req, 404, "not_found", "no such route"); });
 
     server_.on("/", HTTP_GET, [](AsyncWebServerRequest* req) {
-        req->send(200, "text/html", "<!doctype html><title>alarm</title><p>Web UI lands in T07.</p>");
+        req->send(200, "text/html", WEB_UI_HTML);
     });
 
     server_.on("/api/status", HTTP_GET, [this](AsyncWebServerRequest* req) { sendStatus(req); });
