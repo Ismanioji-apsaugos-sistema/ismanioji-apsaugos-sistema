@@ -8,11 +8,12 @@ invent one), so this manual run is the only place they're exercised until
 T08 fetches the real `serial-input`-equivalent syntax.
 
 Status: **unverified** · Firmware: default (LiDAR) build, built with
-`-DDEBUG_CMDS` (the default `platformio.ini` flag) · Last updated 2026-11-28
+`-DDEBUG_CMDS` (the `esp32-s3-debug` env — release `esp32-s3` no longer
+defines it) · Last updated 2026-11-28
 
 ## Setup
 
-1. `pio run`.
+1. `pio run -e esp32-s3-debug`.
 2. Open the folder in VS Code → Command Palette → **Wokwi: Start Simulator**.
 3. Keep the serial monitor visible and focused — steps 5-9 require typing a
    line and pressing Enter in it.
@@ -28,9 +29,10 @@ Status: **unverified** · Firmware: default (LiDAR) build, built with
 | 5 | Select an unlisted card (e.g. green), tap it, then type `!removecard CAFEBABE` | `[NFC] uid=<hex> result=denied` (unrelated to CAFEBABE); `[DEBUG] removecard uid=CAFEBABE ok=1` | `CardStore::remove` works (cross-checked separately from the unlisted-card tap, which just confirms deny still works) |
 | 6 | Type `!addcard CAFEBABE Guest` again, then type `!reboot` | `[DEBUG] addcard ... ok=1`; on reboot: `[BOOT] alarm v0.1 ip=<ip>` reappears | the device actually restarts (`ESP.restart()`) |
 | 7 | Type `!reboot`'s following boot, wait for it, then present the CAFEBABE card (if you still have the key fob/tag mapped — otherwise skip to step 8 and trust step 4's log) | n/a if skipped | — |
-| 8 | Type `!floodlog` and press Enter (takes a few seconds — 600 appends) | `[DEBUG] floodlog done count=500` | 600 appends over the 500 cap leave exactly 500, oldest 100 dropped once |
-| 9 | Type `!logstat` | `[DEBUG] logstat count=500` | count survives without a further reboot |
-| 10 | Type `!reboot`, wait for `[BOOT]`, then type `!logstat` | `[DEBUG] logstat count=500` (same number as step 9) | the log file, not just the in-RAM counter, survived the reboot — this is the actual persistence proof (Wokwi erases flash only between separate simulation runs, not on `ESP.restart()`) |
+| 8 | Type `!clearlog` and press Enter | `[DEBUG] clearlog done` | log starts empty (`count=0`) so the flood math below lands on a round number |
+| 9 | Type `!floodlog` and press Enter (takes a few seconds — 600 appends) | `[DEBUG] floodlog done count=500` | 600 appends over the 500 cap leave exactly 500 (`401 + ((0+600-501) mod 100) = 500`), oldest 100 dropped once |
+| 10 | Type `!logstat` | `[DEBUG] logstat count=500` | count survives without a further reboot |
+| 11 | Type `!reboot`, wait for `[BOOT]`, then type `!logstat` | `[DEBUG] logstat count=500` (same number as step 10) | the log file, not just the in-RAM counter, survived the reboot — this is the actual persistence proof (Wokwi erases flash only between separate simulation runs, not on `ESP.restart()`) |
 
 ## Result
 

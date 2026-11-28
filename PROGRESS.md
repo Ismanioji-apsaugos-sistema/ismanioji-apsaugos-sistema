@@ -9,8 +9,8 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T02 | LiDAR chip + UART driver | opus / high | full | fixing | 808746a | 2026-11-28 |
 | T03 | State machine + host tests | sonnet / high | full | done | 2a7fe3b | 2026-11-28 |
 | T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | done | 3625396 | 2026-11-28 |
-| T05 | Card store + event log | sonnet / medium | lite | reviewed | 20b141c | 2026-11-28 |
-| T06 | Web API, auth, SSE | sonnet / high | full | built | dd10563 | 2026-11-28 |
+| T05 | Card store + event log | sonnet / medium | lite | done | 20b141c | 2026-11-28 |
+| T06 | Web API, auth, SSE | sonnet / high | full | reviewed | dd10563 | 2026-11-28 |
 | T07 | Web UI page | sonnet / medium | none | todo | | |
 | T08 | Scenarios + REST tests | sonnet / medium | lite | todo | | |
 | T09 | Hardening + README | sonnet / low | none | todo | | |
@@ -69,6 +69,9 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 - 2026-11-28 (T06): PIN is salted SHA-256 (`mbedtls_sha256`, one-shot API) in NVS via `Preferences` (`"alarm"` namespace, keys `pin_salt`/`pin_hash`), seeded from `PIN_DEFAULT` on first boot; `checkPin`/`setPin` never pass the PIN string to `Serial` or `EventLog` — confirmed by grepping `web_api.cpp` for every use of the `pin` parameter (lands only in `strlen`/`memcpy` for hashing). `CardStore`/`EventLog` are now touched from both `loop()` and AsyncTCP's task, so `main.cpp` gained an `io_mutex` (`IoLock` RAII wrapper) around every pre-existing call site, shared with `web_api.cpp`'s own card/log routes via a pointer passed into `WebApi::begin()`.
 - 2026-11-28 (T06): `POST /api/config` validates and stores `exit_delay_s`/`entry_delay_s`/`trip_min_cm`/`trip_pct`/`trip_samples` (ranges 5-120/1-60/1-500/1-100/1-20 — the last three are a judgment call; spec 07 only gives exit/entry's) in a RAM-only `WebApi::Config`, but nothing wires these into `state_machine.cpp`, which still reads the `EXIT_DELAY_S`/etc compile-time macros from `config.h` — neither file is in this task's `touches:`. See Blockers.
 - 2026-11-28 (T06): `DELETE /api/cards/{uid}` uses `AsyncURIMatcher::prefix("/api/cards/")` + a manual substring instead of `ASYNCWEBSERVER_REGEX`, to avoid pulling `std::regex` into the ESP32 build for one route.
+- 2026-11-28 (T05-fix): `EventLog::append()` now escapes `"`/`\` and strips `\n`/`\r` out of `type`/`source`/`detail` (a small char-by-char `escapeJson` helper, no `ArduinoJson`) before building the JSONL line — closes review finding 1 (log injection via an unescaped `detail`). The `[LOG]` Serial line is unaffected (plain text, not JSON, no spec-16 format change).
+- 2026-11-28 (T05-fix): `platformio.ini` no longer bakes `-DDEBUG_CMDS` into `env:esp32-s3` (the release/default env); it now lives only in a new `env:esp32-s3-debug` (`extends = env:esp32-s3`) — closes review finding 3 (serial-access PIN bypass via the debug commands shipping in every build). `default_envs` stays `esp32-s3`. `docs/manual-tests/T05-persist.md`'s Setup now says `pio run -e esp32-s3-debug`.
+- 2026-11-28 (T05-fix): `docs/manual-tests/T05-persist.md` gained a `!clearlog` step immediately before `!floodlog` (closes review finding 2 — the old step sequence's pre-flood count was 9, not a multiple of 100, so the hardcoded `count=500` assertion was a false-FAIL oracle). Steps renumbered 8-11; doc still `unverified`.
 
 ## Blockers / open questions
 - 2026-11-28 (T02): `test/scenarios/lidar.test.yaml` cannot be run here — `wokwi-cli . --scenario ...` dies with `API Error: Unauthorized` because `WOKWI_CLI_TOKEN` in `.envrc.local` is the 499-char VS Code license, not a `wok_...` CI token (free plan has no CI token). The scenario's step keys *are* validated locally (the CLI validates YAML before connecting: `set-control` takes `part-id` / `name` / `value`), but the asserted serial lines are unverified. Verification path on the free plan: run the sim in the VS Code Wokwi extension and watch the serial monitor.
@@ -85,6 +88,11 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 - ~~2026-11-28 (T03-fix): review finding 6 (silent refusals have no 409-style signal)~~ **Fixed in T06** (Decisions): arm/disarm/learn now check a cached status snapshot and answer 409 themselves.
 - 2026-11-28 (T06): `exit_delay_s`/`entry_delay_s`/`trip_min_cm`/`trip_pct`/`trip_samples` are accepted and validated by `POST /api/config` but **not applied** — `state_machine.cpp` and `config.h` (where `EXIT_DELAY_S` etc are `#define`s) aren't in T06's `touches:`. A follow-up task needs to turn those into runtime-mutable globals `StateMachine` reads, and thread `WebApi::Config`'s values into them instead of leaving them as a display-only round-trip.
 - 2026-11-28 (T06): `docs/api-smoke.md` and `docs/manual-tests/T06-web-api.md` are **unverified** — same free-plan reason as every other sim-dependent item above. This covers every endpoint in spec 07, the 5x-wrong-PIN → 423 → `pin_lockout` sequence, and the SSE 4-client cap. Needs a VS Code simulator run with the curl/serial output pasted into the manual-test doc's Result section.
+- 2026-11-28 (T05-fix): T05 review findings 4-7 (all minor) deferred, not fixed in the fix pass — out of proportion to their severity and touching files outside `docs/reviews/T05-fix-prompt.md`'s allowed list would have been required for most of them:
+  - #4 `main.cpp`'s `parseHexUid` return value is discarded in `handleCardEvent` (`Uid::bytes[10]` vs the 7-byte `CardStore` cap) — fixing it means adding a new `[NFC] result=` value, which spec 16 says must match exactly; not done here to avoid touching the serial contract outside a dedicated task.
+  - #5 `EventLog::trimIfNeeded()` buffers the whole log as `std::vector<String>` — acknowledged, no action needed at `MAX_LOG`'s current size (per review).
+  - #6 `EventLog` stores `millis()` only, no Unix/NTP fallback — owed once a task adds NTP (likely alongside T06's `WiFi`, already noted as owed there too).
+  - #7 `CardStore::load()` has no atomicity across `/cards.bin` and `/card_labels.bin` — optional per review, narrow crash window, cosmetic failure mode (missing label, not a wrong card accepted).
 
 ## Review log
 | Review | Verdict | Findings (blocker/major/minor) | Fix status |
@@ -92,7 +100,8 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T02 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 4 / 8 | fixed (7 of 8) — #2 DISPUTED (chip.json has no `value` field; see Decisions), 2 left as-is by design |
 | T03 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 5 / 8 | fixed (12 of 13) — #6 ("409-style result") deferred to T06, see Blockers |
 | T04 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 1 / 2 | fixed (3 of 3), commit 351e68f — see Decisions |
-| T05 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 3 / 4 | pending — see `docs/reviews/T05-fix-prompt.md` |
+| T05 (lite, 2026-11-28) | PASS-WITH-FIXES | 0 / 3 / 4 | fixed (3 of 3), commit (T05-fix below) — #4-7 (minor) deferred, see Blockers |
+| T06 (full, 2026-11-28) | PASS-WITH-FIXES | 0 / 8 / 7 | pending — see `docs/reviews/T06-fix-prompt.md` (13 of 15 to fix; #8 needs a follow-up task, not a code change) |
 
 ## Handoff notes (newest last, 3 lines each)
 - T00 (2026-11-27): `src/main.cpp` serves a 2-LED toggle page via synchronous `WebServer` (not Async — Wokwi's example repo's actual sketch is sync despite its name/lib_deps, and async failed in the user's test). LEDs are on GPIO 2/3 to stay clear of pins T01's full diagram needs (4/5 OLED, 9-13 RFID, 15/16 range, 17 buzzer, 18 ring).

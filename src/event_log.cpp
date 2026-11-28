@@ -12,6 +12,22 @@ uint32_t parseSeq(const String& line) {
     return (uint32_t)line.substring(idx + 6).toInt();
 }
 
+// Escapes '"', '\', and strips '\n'/'\r' so `s` can sit inside a JSON string
+// without breaking the line or injecting a forged extra JSONL record.
+void escapeJson(const char* s, char* out, size_t out_size) {
+    size_t w = 0;
+    for (size_t r = 0; s[r] != '\0' && w + 1 < out_size; r++) {
+        char c = s[r];
+        if (c == '\n' || c == '\r') continue;
+        if (c == '"' || c == '\\') {
+            if (w + 2 >= out_size) break;
+            out[w++] = '\\';
+        }
+        out[w++] = c;
+    }
+    out[w] = '\0';
+}
+
 }  // namespace
 
 void EventLog::begin() {
@@ -36,10 +52,15 @@ uint32_t EventLog::append(const char* type, const char* src, const char* detail)
     uint32_t seq = next_seq_++;
     uint32_t t = millis();
 
+    char esc_type[48], esc_src[16], esc_detail[96];
+    escapeJson(type, esc_type, sizeof(esc_type));
+    escapeJson(src, esc_src, sizeof(esc_src));
+    escapeJson(detail, esc_detail, sizeof(esc_detail));
+
     char line[160];
     snprintf(line, sizeof(line),
              "{\"seq\":%u,\"t\":%u,\"type\":\"%s\",\"source\":\"%s\",\"detail\":\"%s\"}",
-             (unsigned)seq, (unsigned)t, type, src, detail);
+             (unsigned)seq, (unsigned)t, esc_type, esc_src, esc_detail);
 
     File f = LittleFS.open(kPath, "a");
     if (f) {
