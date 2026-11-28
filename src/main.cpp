@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 
 #include <cstring>
@@ -14,6 +15,7 @@
 #include "nfc_reader.h"
 #include "range_sensor.h"
 #include "state_machine.h"
+#include "web_api.h"
 
 #ifdef RANGE_SENSOR_HCSR04
 #include "hcsr04.h"
@@ -30,6 +32,16 @@ Feedback feedback;
 StateMachine state_machine;
 CardStore cards;
 EventLog event_log;
+WebApi web_api;
+
+// Guards `cards`/`event_log` (LittleFS I/O), since web_api's routes now
+// touch both from AsyncTCP's own task while loop() keeps touching them too.
+SemaphoreHandle_t io_mutex = nullptr;
+
+struct IoLock {
+    IoLock() { xSemaphoreTake(io_mutex, portMAX_DELAY); }
+    ~IoLock() { xSemaphoreGive(io_mutex); }
+};
 
 // Sensing + NFC polling (spec 09) lives on its own task at SAMPLE_HZ; it only
 // ever pushes raw events, never touches the state machine, so there is one
@@ -112,6 +124,27 @@ bool g_entry_was_fault = false;
 RangeSample g_last_sample = {0, 0, false, 0};
 char g_ip[16] = "0.0.0.0";
 
+// Learn mode (spec 07 `POST /api/cards/learn`): StateMachine::handleLearn
+// only ever emits Effect::StartLearn when already DISARMED (T03-fix), so
+// these are only ever set from loop()'s own web-command drain below, never
+// raced against sensingTask.
+bool g_learn_active = false;
+uint32_t g_learn_until_ms = 0;
+char g_learn_label[16] = {0};
+
+// Appends to `event_log` under `io_mutex` and, if it succeeded, pushes the
+// same entry to any SSE `log` subscribers. The single call site every
+// `event_log.append()` in this file should go through instead.
+uint32_t logAndPush(const char* type, const char* src, const char* detail) {
+    uint32_t seq;
+    {
+        IoLock lock;
+        seq = event_log.append(type, src, detail);
+    }
+    web_api.notifyLog(seq, millis(), type, src, detail);
+    return seq;
+}
+
 // Turns StateMachine effects into the exact spec-16 serial lines, the
 // EventLog entries spec 08 defines, and the feedback calls the steady-state
 // Feedback::apply() can't drive by itself (one-shot chime, immediate buzzer
@@ -170,17 +203,17 @@ void applyEffects(const std::vector<Effect>& effects, uint32_t now_ms) {
                     case State::Alarm: log_type = "alarm"; break;
                     case State::Disarmed: log_type = "disarmed"; break;
                 }
-                if (log_type) event_log.append(log_type, srcName(e.src), detail);
+                if (log_type) logAndPush(log_type, srcName(e.src), detail);
                 break;
             }
             case Effect::Log:
-                event_log.append("sensor_fault", fault_src, fault_detail);
+                logAndPush("sensor_fault", fault_src, fault_detail);
                 break;
             case Effect::Beep:
                 if (e.silence) feedback.silenceBuzzer();
                 break;
             case Effect::StartLearn:
-                break;  // learn mode is T06 scope
+                break;  // activated by the caller in loop()'s web-command drain, not here
         }
     }
 }
@@ -188,12 +221,33 @@ void applyEffects(const std::vector<Effect>& effects, uint32_t now_ms) {
 void handleCardEvent(const SensorEvent& ev) {
     Uid uid;
     parseHexUid(ev.uid_hex, uid);  // ev.uid_hex came from Uid::toHex(), always valid
+
+    if (g_learn_active) {
+        g_learn_active = false;  // one scan per learn session, success or not
+        bool ok;
+        {
+            IoLock lock;
+            ok = cards.add(uid, g_learn_label);
+        }
+        if (ok) {
+            logAndPush("card_added", "web", ev.uid_hex);
+            feedback.cardAccepted(ev.now_ms, g_learn_label);
+        } else {
+            feedback.cardRejected(ev.now_ms);
+        }
+        return;
+    }
+
     char label[16] = {0};
-    bool known = cards.lookup(uid, label, sizeof(label));
+    bool known;
+    {
+        IoLock lock;
+        known = cards.lookup(uid, label, sizeof(label));
+    }
 
     if (known) {
         Serial.printf("[NFC] uid=%s result=ok\n", ev.uid_hex);
-        event_log.append("card_ok", "card", ev.uid_hex);
+        logAndPush("card_ok", "card", ev.uid_hex);
         feedback.cardAccepted(ev.now_ms, label);
 
         Input in{};
@@ -205,7 +259,7 @@ void handleCardEvent(const SensorEvent& ev) {
         applyEffects(effects, ev.now_ms);
     } else {
         Serial.printf("[NFC] uid=%s result=denied\n", ev.uid_hex);
-        event_log.append("card_denied", "card", ev.uid_hex);
+        logAndPush("card_denied", "card", ev.uid_hex);
         feedback.cardRejected(ev.now_ms);
     }
 }
@@ -224,14 +278,22 @@ void handleDebugLine(const String& line) {
         String hex = sp < 0 ? line.substring(9) : line.substring(9, sp);
         String label = sp < 0 ? "" : line.substring(sp + 1);
         Uid uid;
-        bool ok = parseHexUid(hex.c_str(), uid) && cards.add(uid, label.c_str());
-        if (ok) event_log.append("card_added", "system", hex.c_str());
+        bool ok;
+        {
+            IoLock lock;
+            ok = parseHexUid(hex.c_str(), uid) && cards.add(uid, label.c_str());
+        }
+        if (ok) logAndPush("card_added", "system", hex.c_str());
         Serial.printf("[DEBUG] addcard uid=%s ok=%d\n", hex.c_str(), ok);
     } else if (line.startsWith("!removecard ")) {
         String hex = line.substring(12);
         Uid uid;
-        bool ok = parseHexUid(hex.c_str(), uid) && cards.remove(uid);
-        if (ok) event_log.append("card_removed", "system", hex.c_str());
+        bool ok;
+        {
+            IoLock lock;
+            ok = parseHexUid(hex.c_str(), uid) && cards.remove(uid);
+        }
+        if (ok) logAndPush("card_removed", "system", hex.c_str());
         Serial.printf("[DEBUG] removecard uid=%s ok=%d\n", hex.c_str(), ok);
     } else if (line.startsWith("!floodlog")) {
         // Exercises the 500-entry ring trim (docs/spec/08-event-log.md).
@@ -240,13 +302,26 @@ void handleDebugLine(const String& line) {
         for (int i = 0; i < 600; i++) {
             char detail[16];
             snprintf(detail, sizeof(detail), "flood=%d", i);
-            event_log.append("config_changed", "system", detail);
+            logAndPush("config_changed", "system", detail);
         }
-        Serial.printf("[DEBUG] floodlog done count=%u\n", (unsigned)event_log.count());
+        uint32_t count;
+        {
+            IoLock lock;
+            count = event_log.count();
+        }
+        Serial.printf("[DEBUG] floodlog done count=%u\n", (unsigned)count);
     } else if (line == "!logstat") {
-        Serial.printf("[DEBUG] logstat count=%u\n", (unsigned)event_log.count());
+        uint32_t count;
+        {
+            IoLock lock;
+            count = event_log.count();
+        }
+        Serial.printf("[DEBUG] logstat count=%u\n", (unsigned)count);
     } else if (line == "!clearlog") {
-        event_log.clear();
+        {
+            IoLock lock;
+            event_log.clear();
+        }
         Serial.println("[DEBUG] clearlog done");
     }
 }
@@ -256,6 +331,8 @@ void handleDebugLine(const String& line) {
 
 void setup() {
     Serial.begin(115200);
+
+    io_mutex = xSemaphoreCreateMutex();
 
     feedback.begin();
     range_sensor.begin();
@@ -269,12 +346,15 @@ void setup() {
         strncpy(g_ip, WiFi.localIP().toString().c_str(), sizeof(g_ip) - 1);
     }
     Serial.printf("[BOOT] alarm v0.1 ip=%s\n", g_ip);
-    event_log.append("boot", "system", g_ip);
+
+    web_api.begin(&cards, &event_log, io_mutex, g_ip);
+    logAndPush("boot", "system", g_ip);
 
     sensor_queue = xQueueCreate(32, sizeof(SensorEvent));
     // Pinned to core 1, but Arduino's own loop() task (running StateMachine::handle()/
-    // Feedback::apply()) also defaults to core 1, so this isn't yet the two-core split
-    // spec 09 implies. Revisit when T06 adds the web server (spec 09 puts it on core 0).
+    // Feedback::apply()/web_api's queue drain) also defaults to core 1, and
+    // ESPAsyncWebServer's AsyncTCP task places itself independently of this call --
+    // still not the two-core split spec 09 implies. Revisit in a later task.
     xTaskCreatePinnedToCore(sensingTask, "sensing", 4096, nullptr, 1, nullptr, 1);
 }
 
@@ -292,9 +372,27 @@ void loop() {
         std::vector<Effect> effects;
         switch (ev.kind) {
             case SensorEvent::kTick: {
+                if (g_learn_active && ev.now_ms >= g_learn_until_ms) g_learn_active = false;
+
                 Input in{Input::Tick, Src::System, ev.now_ms, {}};
                 state_machine.handle(in, effects);
                 applyEffects(effects, ev.now_ms);
+
+                WebStatus status;
+                status.state = state_machine.state();
+                uint32_t elapsed = ev.now_ms - state_machine.stateEnteredMs();
+                if (status.state == State::ExitDelay) {
+                    uint32_t total = (uint32_t)EXIT_DELAY_S * 1000;
+                    status.remaining_ms = elapsed < total ? total - elapsed : 0;
+                } else if (status.state == State::EntryDelay) {
+                    uint32_t total = (uint32_t)ENTRY_DELAY_S * 1000;
+                    status.remaining_ms = elapsed < total ? total - elapsed : 0;
+                }
+                status.distance_cm = g_last_sample.valid ? g_last_sample.cm : 0;
+                status.baseline_cm = g_baseline_cm;
+                status.sensor_ok = range_sensor.sensorOk();
+                status.learn_mode = g_learn_active;
+                web_api.setStatus(status);
                 break;
             }
             case SensorEvent::kRange: {
@@ -315,6 +413,27 @@ void loop() {
                 break;
         }
     }
+
+    WebCommand cmd;
+    while (web_api.nextCommand(cmd)) {
+        uint32_t now = millis();
+        std::vector<Effect> effects;
+        Input in{cmd.kind, Src::Web, now, {}};
+        state_machine.handle(in, effects);
+        applyEffects(effects, now);
+
+        if (cmd.kind == Input::Learn) {
+            for (const Effect& e : effects) {
+                if (e.kind == Effect::StartLearn) {
+                    g_learn_active = true;
+                    g_learn_until_ms = now + (uint32_t)LEARN_MODE_S * 1000;
+                    strncpy(g_learn_label, cmd.label, sizeof(g_learn_label) - 1);
+                }
+            }
+        }
+    }
+
+    web_api.tick(millis());
 
     FeedbackInfo info;
     info.distance_cm = g_last_sample.valid ? g_last_sample.cm : 0;
