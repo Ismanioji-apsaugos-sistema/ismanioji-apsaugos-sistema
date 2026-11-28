@@ -20,8 +20,15 @@ Defined in `.claude/agents/`. Their answers are short digests, so always ask for
 - Below those thresholds, do it directly (a subagent costs more for a one-file lookup).
 - Reviewers: do not use `repo-scout` for the diff itself; read the diff directly so findings are first-hand.
 
+## Anything that needs a running simulation = a manual test doc
+The headless simulator cannot run here (no CI token), so a `.test.yaml` scenario is never evidence of anything on its own. Whenever a task's checklist needs a running sim:
+1. Write the `.test.yaml` as usual if the task lists one under `touches:` — it stays the machine-readable spec for T08 and for a future paid run — and validate it (`wokwi-cli lint`).
+2. **Also write `docs/manual-tests/<ID>-<name>.md`**, which is the version that actually gets verified. Template: `docs/manual-tests/T02-lidar.md`. It must contain: a `Setup` section (which build, how to start the sim), a numbered **table of one action per row with the exact serial line to expect**, a line per row saying what it proves, and a `Result` section with `Status: unverified` until the user fills it in.
+3. Then ask the user to run it in the VS Code Wokwi simulator and paste the serial output. Record `PASS`/`FAIL` in both that file and `PROGRESS.md`.
+Never report a sim-dependent checklist item as passing on the strength of a scenario file you could not run — say "unverified, manual test doc written".
+
 ## Definition of finished (per task)
-1. Task's checklist ticked, build passes (`pio run`), listed tests pass.
+1. Task's checklist ticked, build passes (`pio run`), listed tests pass. Sim-dependent items: manual test doc written (see above) and marked unverified, or `PASS` pasted by the user.
 2. `PROGRESS.md` row updated (status, date, commit) and a 3-line handoff note added.
 3. One commit per task starting with `Txx:`; then `git tag Txx-done`.
 4. If the task file says `review: full` or `review: lite`, stop after the commit and say "READY FOR REVIEW". Do not review your own work.
@@ -37,5 +44,5 @@ Defined in `.claude/agents/`. Their answers are short digests, so always ask for
 - Host unit tests: `pio test -e native 2>&1 | tail -40`
 - Lint diagram: `wokwi-cli lint`
 - Headless sim: `wokwi-cli . --timeout 20000 --scenario test/scenarios/<name>.test.yaml 2>&1 | tail -40`
-  **Unavailable in this project** — free Wokwi plan, no CI token, so this always returns `API Error: Unauthorized`. Do not retry or hunt for a token. Write the scenario, lint/validate it, then ask the user to run the sim in the VS Code Wokwi simulator and paste the serial output. See "Environment constraints" in `PROGRESS.md`.
+  **Unavailable in this project** — free Wokwi plan, no CI token, so this always returns `API Error: Unauthorized`. Do not retry or hunt for a token. See "Environment constraints" in `PROGRESS.md`.
 - Dev shell: `nix develop` (first run: `wokwi-install`; needs `WOKWI_CLI_TOKEN`)
