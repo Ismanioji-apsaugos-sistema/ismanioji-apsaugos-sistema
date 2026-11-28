@@ -10,7 +10,7 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 | T03 | State machine + host tests | sonnet / high | full | done | 2a7fe3b | 2026-11-28 |
 | T04 | Feedback + hardware integration (no web) | sonnet / medium | lite | done | 3625396 | 2026-11-28 |
 | T05 | Card store + event log | sonnet / medium | lite | reviewed | 27fbd7e | 2026-11-28 |
-| T06 | Web API, auth, SSE | sonnet / high | full | fixed | TBD | 2026-11-28 |
+| T06 | Web API, auth, SSE | sonnet / high | full | fixed | 9f01720 | 2026-11-28 |
 | T07 | Web UI page | sonnet / medium | none | todo | | |
 | T08 | Scenarios + REST tests | sonnet / medium | lite | todo | | |
 | T09 | Hardening + README | sonnet / low | none | todo | | |
