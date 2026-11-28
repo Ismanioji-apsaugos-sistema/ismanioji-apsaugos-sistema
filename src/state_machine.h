@@ -51,6 +51,8 @@ class StateMachine {
     StateMachine() = default;
 
     // Pure function of (state, inputs, config): no hardware, no I/O.
+    // Clears `out` as its first action, so each call reports only that
+    // call's effects — callers must not expect accumulation across calls.
     void handle(const Input& in, std::vector<Effect>& out);
 
     State state() const { return state_; }
@@ -62,9 +64,10 @@ class StateMachine {
     State state_ = State::Disarmed;
     uint32_t state_entered_ms_ = 0;
 
-    // EXIT_DELAY baseline capture.
-    uint32_t exit_deadline_ms_ = 0;
-    uint32_t exit_grace_deadline_ms_ = 0;  // 0 = main timer not yet reached
+    // EXIT_DELAY baseline capture. Timing is elapsed-since-`state_entered_ms_`
+    // (wrap-safe under unsigned subtraction), never an absolute deadline.
+    bool grace_started_ = false;  // true once the main EXIT_DELAY deadline has
+                                   // passed and we're waiting out the grace window
     uint16_t baseline_samples_[BASELINE_SAMPLES] = {0};
     uint8_t baseline_count_ = 0;
     uint8_t baseline_next_ = 0;

@@ -104,9 +104,13 @@ void test_exit_delay_disarm_cancels_to_disarmed() {
 
     sm.handle(mkDisarm(Src::Web, 1000), out);
 
-    TEST_ASSERT_EQUAL(1, (int)out.size());
-    TEST_ASSERT_EQUAL((int)State::ExitDelay, (int)out[0].from_state);
-    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[0].to_state);
+    // EXIT_DELAY beeps (spec 05), so disarming from it must silence the buzzer too.
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::Beep, (int)out[0].kind);
+    TEST_ASSERT_TRUE(out[0].silence);
+    TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[1].kind);
+    TEST_ASSERT_EQUAL((int)State::ExitDelay, (int)out[1].from_state);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[1].to_state);
     TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
 }
 
@@ -166,9 +170,12 @@ void test_entry_delay_disarm_returns_to_disarmed() {
     TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)sm.state());
 
     sm.handle(mkDisarm(Src::Card, armedAt + 300), out);
-    TEST_ASSERT_EQUAL(1, (int)out.size());
-    TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)out[0].from_state);
-    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[0].to_state);
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::Beep, (int)out[0].kind);
+    TEST_ASSERT_TRUE(out[0].silence);
+    TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[1].kind);
+    TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)out[1].from_state);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[1].to_state);
     TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
 }
 
@@ -327,6 +334,40 @@ void test_entry_delay_timer_one_ms_before_no_transition() {
     TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)sm.state());
 }
 
+// --- millis() wrap safety (finding 1) ---
+
+void test_exit_delay_timer_survives_millis_wrap() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    uint32_t armAt = 0xFFFFF000u;
+    sm.handle(mkArm(Src::Card, armAt), out);
+    out.clear();
+    for (int i = 0; i < BASELINE_SAMPLES; i++) {
+        sm.handle(mkRange(armAt + (uint32_t)i, 200), out);
+        out.clear();
+    }
+
+    uint32_t deadline = armAt + (uint32_t)EXIT_DELAY_S * 1000;  // wraps past 0xFFFFFFFF
+    sm.handle(mkTick(deadline), out);
+
+    TEST_ASSERT_EQUAL((int)State::Armed, (int)sm.state());
+    TEST_ASSERT_EQUAL(1, (int)out.size());
+    TEST_ASSERT_EQUAL((int)State::Armed, (int)out[0].to_state);
+    TEST_ASSERT_EQUAL_UINT16(200, out[0].baseline_cm);
+}
+
+void test_exit_delay_timer_does_not_fire_early_near_millis_wrap() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    uint32_t armAt = 0xFFFFF000u;
+    sm.handle(mkArm(Src::Card, armAt), out);
+    out.clear();
+
+    sm.handle(mkTick(armAt + 100), out);
+    TEST_ASSERT_TRUE(out.empty());
+    TEST_ASSERT_EQUAL((int)State::ExitDelay, (int)sm.state());
+}
+
 // --- Baseline / trip logic (docs/spec/04-params.md) ---
 
 void test_baseline_median_ignores_single_outlier() {
@@ -372,6 +413,29 @@ void test_exit_delay_insufficient_samples_waits_then_succeeds() {
 }
 
 void test_exit_delay_insufficient_samples_refused_after_grace() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    sm.handle(mkArm(Src::Card, 0), out);
+    out.clear();
+    sm.handle(mkRange(5000, 200), out);
+    out.clear();
+    sm.handle(mkRange(10000, 200), out);
+    out.clear();
+
+    // Single tick past both the main deadline and the grace window: the
+    // refusal must not need a prior call to "notice" the deadline passed.
+    sm.handle(mkTick(26000), out);
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::Log, (int)out[0].kind);
+    TEST_ASSERT_EQUAL((int)Effect::LogType::SensorFault, (int)out[0].log_type);
+    TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[1].kind);
+    TEST_ASSERT_EQUAL((int)State::ExitDelay, (int)out[1].from_state);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[1].to_state);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
+}
+
+void test_exit_delay_insufficient_samples_refused_after_grace_two_calls() {
+    // The two-tick path (deadline, then later grace expiry) must keep working.
     StateMachine sm;
     std::vector<Effect> out;
     sm.handle(mkArm(Src::Card, 0), out);
@@ -428,6 +492,71 @@ void test_armed_invalid_sample_does_not_count_or_reset_streak() {
     TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)out[0].to_state);
 }
 
+// --- Trip rule boundary (finding 5): pins `>` vs `>=` and max() vs min() ---
+
+void test_armed_trip_at_threshold_exactly_does_not_trip() {
+    // baseline 200: pct term (30) dominates TRIP_MIN_CM (20); diff == 30 == threshold.
+    StateMachine sm;
+    uint32_t armedAt = armWithBaseline(sm, 200);
+    std::vector<Effect> out;
+
+    for (int i = 0; i < 5; i++) {
+        sm.handle(mkRange(armedAt + 50 + (uint32_t)i * 50, 170), out);
+        TEST_ASSERT_TRUE(out.empty());
+        out.clear();
+    }
+    TEST_ASSERT_EQUAL((int)State::Armed, (int)sm.state());
+}
+
+void test_armed_trip_one_over_threshold_trips() {
+    // Same baseline, diff == 31, one cm over threshold.
+    StateMachine sm;
+    uint32_t armedAt = armWithBaseline(sm, 200);
+    std::vector<Effect> out;
+
+    for (int i = 0; i < 2; i++) {
+        sm.handle(mkRange(armedAt + 50 + (uint32_t)i * 50, 169), out);
+        out.clear();
+    }
+    sm.handle(mkRange(armedAt + 150, 169), out);
+
+    TEST_ASSERT_EQUAL(1, (int)out.size());
+    TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)out[0].to_state);
+    TEST_ASSERT_EQUAL_UINT16(169, out[0].trip_d_cm);
+}
+
+void test_armed_trip_min_cm_floor_applies_below_it_stays_armed() {
+    // baseline 100: pct term (15) is below TRIP_MIN_CM (20), so TRIP_MIN_CM
+    // is the applicable threshold. diff == 18, under the floor.
+    StateMachine sm;
+    uint32_t armedAt = armWithBaseline(sm, 100);
+    std::vector<Effect> out;
+
+    for (int i = 0; i < 5; i++) {
+        sm.handle(mkRange(armedAt + 50 + (uint32_t)i * 50, 118), out);
+        TEST_ASSERT_TRUE(out.empty());
+        out.clear();
+    }
+    TEST_ASSERT_EQUAL((int)State::Armed, (int)sm.state());
+}
+
+void test_armed_trip_min_cm_floor_applies_above_it_trips() {
+    // Same baseline, diff == 21, one cm over the TRIP_MIN_CM floor.
+    StateMachine sm;
+    uint32_t armedAt = armWithBaseline(sm, 100);
+    std::vector<Effect> out;
+
+    for (int i = 0; i < 2; i++) {
+        sm.handle(mkRange(armedAt + 50 + (uint32_t)i * 50, 121), out);
+        out.clear();
+    }
+    sm.handle(mkRange(armedAt + 150, 121), out);
+
+    TEST_ASSERT_EQUAL(1, (int)out.size());
+    TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)out[0].to_state);
+    TEST_ASSERT_EQUAL_UINT16(121, out[0].trip_d_cm);
+}
+
 void test_range_ignored_while_disarmed() {
     StateMachine sm;
     std::vector<Effect> out;
@@ -476,11 +605,14 @@ void test_armed_fault_input_transitions_to_entry_delay() {
 
     sm.handle(mkFault(armedAt + 10), out);
 
-    TEST_ASSERT_EQUAL(1, (int)out.size());
-    TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[0].kind);
-    TEST_ASSERT_EQUAL((int)State::Armed, (int)out[0].from_state);
-    TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)out[0].to_state);
-    TEST_ASSERT_TRUE(out[0].fault);
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::Log, (int)out[0].kind);
+    TEST_ASSERT_EQUAL((int)Effect::LogType::SensorFault, (int)out[0].log_type);
+    TEST_ASSERT_EQUAL(armedAt + 10, out[0].t_ms);
+    TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[1].kind);
+    TEST_ASSERT_EQUAL((int)State::Armed, (int)out[1].from_state);
+    TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)out[1].to_state);
+    TEST_ASSERT_TRUE(out[1].fault);
     TEST_ASSERT_EQUAL((int)State::EntryDelay, (int)sm.state());
 }
 
@@ -493,6 +625,63 @@ void test_fault_input_ignored_when_not_armed() {
     TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
 }
 
+// --- A11's real trigger: `fault=1` on the chip drives a stream of
+// `valid=false` Range samples, not a dedicated Fault input, while in
+// EXIT_DELAY (finding 4). ---
+
+void test_exit_delay_only_invalid_samples_refuses_arming_with_sensor_fault() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    sm.handle(mkArm(Src::Card, 0), out);
+    out.clear();
+
+    for (int i = 0; i < 20; i++) {
+        sm.handle(mkRange(500 + (uint32_t)i * 950, 200, /*valid=*/false), out);
+        out.clear();
+    }
+
+    sm.handle(mkTick(20000), out);  // deadline, 0 valid samples: enters grace
+    TEST_ASSERT_TRUE(out.empty());
+
+    sm.handle(mkTick(25000), out);  // grace expires
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::Log, (int)out[0].kind);
+    TEST_ASSERT_EQUAL((int)Effect::LogType::SensorFault, (int)out[0].log_type);
+    TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[1].kind);
+    TEST_ASSERT_EQUAL((int)State::ExitDelay, (int)out[1].from_state);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[1].to_state);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
+}
+
+void test_exit_delay_invalid_samples_never_pad_baseline_count() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    sm.handle(mkArm(Src::Card, 0), out);
+    out.clear();
+
+    uint32_t t = 500;
+    for (int i = 0; i < 4; i++) {
+        sm.handle(mkRange(t, 200), out);  // valid
+        out.clear();
+        t += 500;
+        for (int j = 0; j < 3; j++) {
+            sm.handle(mkRange(t, 200, /*valid=*/false), out);  // ignored
+            out.clear();
+            t += 500;
+        }
+    }
+    // 4 valid + 12 invalid samples fed: must still be short of the minimum.
+
+    sm.handle(mkTick(20000), out);  // deadline: enters grace
+    TEST_ASSERT_TRUE(out.empty());
+
+    sm.handle(mkTick(25000), out);  // grace expires: arming refused
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::Log, (int)out[0].kind);
+    TEST_ASSERT_EQUAL((int)Effect::LogType::SensorFault, (int)out[0].log_type);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[1].to_state);
+}
+
 // --- Learn ---
 
 void test_learn_input_emits_start_learn_without_state_change() {
@@ -503,6 +692,39 @@ void test_learn_input_emits_start_learn_without_state_change() {
     TEST_ASSERT_EQUAL(1, (int)out.size());
     TEST_ASSERT_EQUAL((int)Effect::StartLearn, (int)out[0].kind);
     TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
+}
+
+void test_learn_input_in_alarm_is_restricted_to_disarmed() {
+    // Decision (finding 9, see PROGRESS.md): Learn is DISARMED-only.
+    StateMachine sm;
+    uint32_t armedAt = armWithBaseline(sm, 200);
+    std::vector<Effect> out;
+    uint32_t tripAt = armedAt + 150;
+    for (int i = 0; i < 3; i++) {
+        sm.handle(mkRange(armedAt + 50 + (uint32_t)i * 50, 140), out);
+        out.clear();
+    }
+    sm.handle(mkTick(tripAt + (uint32_t)ENTRY_DELAY_S * 1000), out);
+    out.clear();
+    TEST_ASSERT_EQUAL((int)State::Alarm, (int)sm.state());
+
+    sm.handle(mkLearn(tripAt + 20000), out);
+    TEST_ASSERT_TRUE(out.empty());
+    TEST_ASSERT_EQUAL((int)State::Alarm, (int)sm.state());
+}
+
+// --- handle() contract (finding 6): `out` is cleared, never accumulated ---
+
+void test_handle_clears_out_each_call() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    sm.handle(mkArm(Src::Card, 0), out);
+    TEST_ASSERT_EQUAL(1, (int)out.size());  // Arm -> ExitDelay
+
+    sm.handle(mkDisarm(Src::Card, 100), out);  // ExitDelay -> Disarmed, beep + setstate
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::Beep, (int)out[0].kind);
+    TEST_ASSERT_EQUAL((int)Effect::SetState, (int)out[1].kind);
 }
 
 int main() {
@@ -527,20 +749,32 @@ int main() {
     RUN_TEST(test_exit_delay_timer_one_ms_before_no_transition);
     RUN_TEST(test_exit_delay_timer_exact_transitions);
     RUN_TEST(test_entry_delay_timer_one_ms_before_no_transition);
+    RUN_TEST(test_exit_delay_timer_survives_millis_wrap);
+    RUN_TEST(test_exit_delay_timer_does_not_fire_early_near_millis_wrap);
 
     RUN_TEST(test_baseline_median_ignores_single_outlier);
     RUN_TEST(test_exit_delay_insufficient_samples_waits_then_succeeds);
     RUN_TEST(test_exit_delay_insufficient_samples_refused_after_grace);
+    RUN_TEST(test_exit_delay_insufficient_samples_refused_after_grace_two_calls);
     RUN_TEST(test_armed_single_noisy_sample_does_not_trip);
     RUN_TEST(test_armed_invalid_sample_does_not_count_or_reset_streak);
+    RUN_TEST(test_armed_trip_at_threshold_exactly_does_not_trip);
+    RUN_TEST(test_armed_trip_one_over_threshold_trips);
+    RUN_TEST(test_armed_trip_min_cm_floor_applies_below_it_stays_armed);
+    RUN_TEST(test_armed_trip_min_cm_floor_applies_above_it_trips);
     RUN_TEST(test_range_ignored_while_disarmed);
     RUN_TEST(test_range_ignored_while_entry_delay);
 
     RUN_TEST(test_exit_delay_no_valid_samples_refuses_arming_with_sensor_fault);
     RUN_TEST(test_armed_fault_input_transitions_to_entry_delay);
     RUN_TEST(test_fault_input_ignored_when_not_armed);
+    RUN_TEST(test_exit_delay_only_invalid_samples_refuses_arming_with_sensor_fault);
+    RUN_TEST(test_exit_delay_invalid_samples_never_pad_baseline_count);
 
     RUN_TEST(test_learn_input_emits_start_learn_without_state_change);
+    RUN_TEST(test_learn_input_in_alarm_is_restricted_to_disarmed);
+
+    RUN_TEST(test_handle_clears_out_each_call);
 
     return UNITY_END();
 }

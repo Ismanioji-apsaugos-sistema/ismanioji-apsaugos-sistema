@@ -2,6 +2,13 @@
 
 #include <algorithm>
 
+// T03 step 3: minimum valid baseline samples before EXIT_DELAY may arm.
+static constexpr uint8_t BASELINE_MIN_SAMPLES = 5;
+// T03 step 3: extra wait after the main EXIT_DELAY deadline before refusing to arm.
+static constexpr uint32_t EXIT_GRACE_MS = 5000;
+static_assert(BASELINE_MIN_SAMPLES <= BASELINE_SAMPLES,
+              "baseline ring buffer must hold at least the minimum sample count");
+
 void StateMachine::enterState(State to, Src src, uint32_t now_ms, std::vector<Effect>& out,
                                uint16_t baseline, uint16_t trip_d, bool fault) {
     Effect e;
@@ -19,8 +26,7 @@ void StateMachine::enterState(State to, Src src, uint32_t now_ms, std::vector<Ef
 
     switch (to) {
         case State::ExitDelay:
-            exit_deadline_ms_ = now_ms + (uint32_t)EXIT_DELAY_S * 1000;
-            exit_grace_deadline_ms_ = 0;
+            grace_started_ = false;
             baseline_count_ = 0;
             baseline_next_ = 0;
             break;
@@ -56,20 +62,17 @@ uint16_t StateMachine::baselineMedian() const {
 
 void StateMachine::tryFinishExitDelay(uint32_t now_ms, std::vector<Effect>& out) {
     if (state_ != State::ExitDelay) return;
-    if (now_ms < exit_deadline_ms_) return;
+    uint32_t elapsed = now_ms - state_entered_ms_;  // wrap-safe under uint32_t arithmetic
+    if (elapsed < (uint32_t)EXIT_DELAY_S * 1000) return;
 
-    if (baseline_count_ >= 5) {
+    if (baseline_count_ >= BASELINE_MIN_SAMPLES) {
         uint16_t baseline = baselineMedian();
         enterState(State::Armed, Src::System, now_ms, out, baseline);
         return;
     }
 
-    if (exit_grace_deadline_ms_ == 0) {
-        exit_grace_deadline_ms_ = exit_deadline_ms_ + 5000;
-        return;
-    }
-
-    if (now_ms >= exit_grace_deadline_ms_) {
+    grace_started_ = true;
+    if (elapsed >= (uint32_t)EXIT_DELAY_S * 1000 + EXIT_GRACE_MS) {
         Effect fault;
         fault.kind = Effect::Log;
         fault.log_type = Effect::LogType::SensorFault;
@@ -88,12 +91,14 @@ void StateMachine::handleDisarm(const Input& in, std::vector<Effect>& out) {
     switch (state_) {
         case State::Disarmed:
             return;  // no-op: already disarmed
-        case State::ExitDelay:
         case State::Armed:
-        case State::EntryDelay:
             enterState(State::Disarmed, in.src, in.now_ms, out);
             return;
+        case State::ExitDelay:
+        case State::EntryDelay:
         case State::Alarm: {
+            // Buzzer is active in all three states (spec 05: EXIT_DELAY,
+            // ENTRY_DELAY and ALARM all beep); silence it before disarming.
             Effect beep;
             beep.kind = Effect::Beep;
             beep.silence = true;
@@ -151,16 +156,26 @@ void StateMachine::handleFault(const Input& in, std::vector<Effect>& out) {
     // covered by "fewer than 5 valid samples" in tryFinishExitDelay.
     if (state_ != State::Armed) return;
     trip_streak_ = 0;
+
+    Effect fault;
+    fault.kind = Effect::Log;
+    fault.log_type = Effect::LogType::SensorFault;
+    fault.t_ms = in.now_ms;
+    out.push_back(fault);
+
     enterState(State::EntryDelay, Src::Sensor, in.now_ms, out, 0, 0, true);
 }
 
 void StateMachine::handleLearn(const Input&, std::vector<Effect>& out) {
+    // Learn mode is DISARMED-only: see PROGRESS.md Decisions for the reasoning.
+    if (state_ != State::Disarmed) return;
     Effect e;
     e.kind = Effect::StartLearn;
     out.push_back(e);
 }
 
 void StateMachine::handle(const Input& in, std::vector<Effect>& out) {
+    out.clear();
     switch (in.kind) {
         case Input::Arm:
             handleArm(in, out);
