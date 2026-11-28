@@ -120,8 +120,13 @@ void chip_init(void) {
 
   const uart_config_t uart_config = {
       .user_data = chip,
-      .rx = pin_init("RX", INPUT),
-      .tx = pin_init("TX", INPUT_PULLUP),
+      // TX is the pin this chip *drives* (uart_config_t.tx in wokwi-api.h), so
+      // it has to be an OUTPUT -- as an input the chip could never put a frame
+      // on the wire, uart_write() went nowhere, and the ESP saw no bytes at
+      // all: arming then always failed the "5 valid baseline samples" check
+      // with `sensor_fault/exit_delay_refused`. RX idles high, hence pull-up.
+      .rx = pin_init("RX", INPUT_PULLUP),
+      .tx = pin_init("TX", OUTPUT),
       .baud_rate = BAUD_RATE,
       .rx_data = on_uart_rx,
       .write_done = on_uart_write_done,
