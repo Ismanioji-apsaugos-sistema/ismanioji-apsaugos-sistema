@@ -30,11 +30,14 @@ Status: **unverified** · Firmware: default build (`-DDEBUG_CMDS` on, from
 | 6 | `POST /api/disarm` without `X-Token` | `401 {"error":"unauthorized",...}` | missing token rejected |
 | 7 | 5x `POST /api/login` with `{"pin":"0000"}` | first 4: `401 bad_pin`; 5th: `423 locked_out`; serial shows one `[LOG] ... type=pin_fail` per attempt then `type=pin_lockout` — **no `0000`/`1234` ever appears on serial** | lockout triggers at 5 fails, PIN never logged |
 | 8 | `GET /api/log?limit=5` | 200 `{"entries":[...],"total":N}`, newest first | log read works, matches serial seq order reversed |
-| 9 | `POST /api/cards/learn` (token, disarmed, `{"label":"Guest"}`), then tap an unlisted card | 200 status; serial `[LOG] ... type=card_added src=web detail=<uid>` | learn mode enrolls the next scanned card |
+| 9 | `POST /api/cards/learn` (token, disarmed, `{"label":"Guest"}`), then tap an unlisted card | 200 status; serial shows `[NFC] uid=<uid> result=ok` then `[LOG] ... type=card_added src=web detail=<uid>` | learn mode enrolls the next scanned card, and the scan is echoed on serial like every other NFC read |
 | 10 | `GET /api/cards` (token) | 200 `{"cards":[...,{"uid":"<uid>","label":"Guest"}]}` | new card appears in the list |
 | 11 | `DELETE /api/cards/<uid>` (token, the one just added) | 200 `{"cards":2}` | delete works, count drops back to the seed cards |
-| 12 | `GET /events` (SSE, `curl -N`), then trigger any state change in another terminal | an `event: status` block appears within ~1s, and an `event: log` block appears right after the triggering action | SSE status/log both work |
-| 13 | Open 5 concurrent `curl -N /events` connections | the 5th gets rejected (connection closes without an SSE stream) | the 4-client cap is enforced |
+| 12 | `DELETE /api/cards/<uid>` again (same uid, already gone) | `404 {"error":"not_found",...}` | deleting an unknown card is distinguishable from a real delete |
+| 13 | `GET /events` (SSE, `curl -N`), then trigger any state change in another terminal | an `event: status` block appears within ~1s, and an `event: log` block appears right after the triggering action | SSE status/log both work |
+| 14 | Open 5 concurrent `curl -N /events` connections | the 5th gets rejected (connection closes without an SSE stream) | the 4-client cap is enforced |
+| 15 | `POST /api/config` (token) with `{"exit_delay_s":60}`, then `GET /api/config` | 200 echoes `"exit_delay_s":60` on both; a subsequent `POST /api/arm` still takes the compiled 20 s (`EXIT_DELAY_S`) to leave `exit_delay`, not 60 s | config values round-trip but are display-only — not yet wired to the state machine (tracked for T09, see PROGRESS Blockers); don't file this gap as a bug |
+| 16 | `POST /api/config` (token from step 4) with `{"new_pin":"4321"}`, then reuse that same token on `GET /api/cards` | config POST returns 200; the reused token now gets `401 {"error":"unauthorized",...}` | changing the PIN invalidates all existing sessions, including the one that made the change |
 
 ## Result
 

@@ -37,6 +37,19 @@ bool constantTimeEqual(const uint8_t* a, const uint8_t* b, size_t len) {
     return diff == 0;
 }
 
+// 1-15 printable ASCII bytes, excluding chars that are unsafe either inside
+// a hand-built JSON string or in T07's HTML (`<`,`>`,`&`,`"`).
+bool isValidLabel(const char* label) {
+    size_t len = strlen(label);
+    if (len == 0 || len > 15) return false;
+    for (size_t i = 0; i < len; i++) {
+        char c = label[i];
+        if (c < 0x20 || c > 0x7E) return false;
+        if (c == '<' || c == '>' || c == '&' || c == '"') return false;
+    }
+    return true;
+}
+
 const char* stateStr(State s) {
     switch (s) {
         case State::Disarmed: return "disarmed";
@@ -120,19 +133,13 @@ String WebApi::buildStatusJson() {
         xSemaphoreGive(status_mutex_);
     }
 
-    uint16_t card_count = 0;
-    if (cards_ != nullptr && xSemaphoreTake(io_mutex_, portMAX_DELAY) == pdTRUE) {
-        card_count = (uint16_t)cards_->list().size();
-        xSemaphoreGive(io_mutex_);
-    }
-
     char buf[256];
     snprintf(buf, sizeof(buf),
              "{\"state\":\"%s\",\"remaining_ms\":%u,\"distance_cm\":%u,\"baseline_cm\":%u,"
              "\"uptime_ms\":%u,\"ip\":\"%s\",\"learn_mode\":%s,\"sensor_ok\":%s,\"cards\":%u}",
              stateStr(s.state), (unsigned)s.remaining_ms, (unsigned)s.distance_cm, (unsigned)s.baseline_cm,
              (unsigned)millis(), ip_, s.learn_mode ? "true" : "false", s.sensor_ok ? "true" : "false",
-             (unsigned)card_count);
+             (unsigned)s.cards);
     return String(buf);
 }
 
@@ -158,9 +165,13 @@ void WebApi::sendError(AsyncWebServerRequest* req, int code, const char* err, co
 bool WebApi::checkToken(AsyncWebServerRequest* req) {
     if (!req->hasHeader("X-Token")) return false;
     String tok = req->header("X-Token");
+    if (tok.length() != 32) return false;
     uint32_t now = millis();
     for (auto& t : tokens_) {
-        if (t.value[0] != '\0' && now < t.expires_ms && tok.equals(t.value)) return true;
+        if (t.value[0] != '\0' && (int32_t)(now - t.expires_ms) < 0 &&
+            constantTimeEqual((const uint8_t*)tok.c_str(), (const uint8_t*)t.value, 32)) {
+            return true;
+        }
     }
     return false;
 }
@@ -240,6 +251,9 @@ bool WebApi::checkPin(const char* pin) {
 }
 
 void WebApi::setupRoutes() {
+    server_.onNotFound(
+        [this](AsyncWebServerRequest* req) { sendError(req, 404, "not_found", "no such route"); });
+
     server_.on("/", HTTP_GET, [](AsyncWebServerRequest* req) {
         req->send(200, "text/html", "<!doctype html><title>alarm</title><p>Web UI lands in T07.</p>");
     });
@@ -253,7 +267,10 @@ void WebApi::setupRoutes() {
         }
         WebCommand cmd;
         cmd.kind = Input::Arm;
-        xQueueSend(cmd_queue_, &cmd, 0);
+        if (xQueueSend(cmd_queue_, &cmd, 0) != pdTRUE) {
+            sendError(req, 503, "busy", "command queue full");
+            return;
+        }
         sendStatus(req);
     });
 
@@ -268,7 +285,10 @@ void WebApi::setupRoutes() {
         }
         WebCommand cmd;
         cmd.kind = Input::Disarm;
-        xQueueSend(cmd_queue_, &cmd, 0);
+        if (xQueueSend(cmd_queue_, &cmd, 0) != pdTRUE) {
+            sendError(req, 503, "busy", "command queue full");
+            return;
+        }
         sendStatus(req);
     });
 
@@ -276,7 +296,7 @@ void WebApi::setupRoutes() {
                  if (!checkBodySize(req, 1024)) return;
 
                  uint32_t now = millis();
-                 if (now < lockout_until_ms_) {
+                 if ((int32_t)(now - lockout_until_ms_) < 0) {
                      sendError(req, 423, "locked_out", "too many failed attempts");
                      return;
                  }
@@ -307,18 +327,22 @@ void WebApi::setupRoutes() {
                  snprintf(buf, sizeof(buf), "{\"token\":\"%s\",\"expires_s\":%d}", token.c_str(), TOKEN_TTL_S);
                  req->send(200, "application/json", buf);
                })
-        .setMaxContentLength(2048);
+        .setMaxContentLength(1024);
 
     server_.on("/api/log", HTTP_GET, [this](AsyncWebServerRequest* req) {
         size_t limit = 50;
         uint32_t before = 0;
         if (req->hasParam("limit")) limit = (size_t)req->getParam("limit")->value().toInt();
         if (req->hasParam("before")) before = (uint32_t)req->getParam("before")->value().toInt();
-        if (limit == 0 || limit > MAX_LOG) limit = 50;
+        if (limit == 0 || limit > 100) limit = 50;
 
         std::vector<String> lines;
         uint32_t total = 0;
-        if (log_ != nullptr && xSemaphoreTake(io_mutex_, portMAX_DELAY) == pdTRUE) {
+        if (log_ != nullptr) {
+            if (xSemaphoreTake(io_mutex_, pdMS_TO_TICKS(50)) != pdTRUE) {
+                sendError(req, 503, "busy", "storage busy");
+                return;
+            }
             lines = log_->tail(limit, before);
             total = log_->count();
             xSemaphoreGive(io_mutex_);
@@ -341,7 +365,11 @@ void WebApi::setupRoutes() {
             sendError(req, 401, "unauthorized", "missing or invalid token");
             return;
         }
-        if (log_ != nullptr && xSemaphoreTake(io_mutex_, portMAX_DELAY) == pdTRUE) {
+        if (log_ != nullptr) {
+            if (xSemaphoreTake(io_mutex_, pdMS_TO_TICKS(50)) != pdTRUE) {
+                sendError(req, 503, "busy", "storage busy");
+                return;
+            }
             log_->clear();
             xSemaphoreGive(io_mutex_);
         }
@@ -354,7 +382,11 @@ void WebApi::setupRoutes() {
             return;
         }
         String body = "{\"cards\":[";
-        if (cards_ != nullptr && xSemaphoreTake(io_mutex_, portMAX_DELAY) == pdTRUE) {
+        if (cards_ != nullptr) {
+            if (xSemaphoreTake(io_mutex_, pdMS_TO_TICKS(50)) != pdTRUE) {
+                sendError(req, 503, "busy", "storage busy");
+                return;
+            }
             auto list = cards_->list();
             for (size_t i = 0; i < list.size(); i++) {
                 char hex[21];
@@ -390,14 +422,21 @@ void WebApi::setupRoutes() {
                      sendError(req, 400, "bad_request", "label required");
                      return;
                  }
+                 if (!isValidLabel(label)) {
+                     sendError(req, 400, "bad_request", "label must be 1-15 printable chars");
+                     return;
+                 }
 
                  WebCommand cmd;
                  cmd.kind = Input::Learn;
                  strncpy(cmd.label, label, sizeof(cmd.label) - 1);
-                 xQueueSend(cmd_queue_, &cmd, 0);
+                 if (xQueueSend(cmd_queue_, &cmd, 0) != pdTRUE) {
+                     sendError(req, 503, "busy", "command queue full");
+                     return;
+                 }
                  sendStatus(req);
                })
-        .setMaxContentLength(2048);
+        .setMaxContentLength(1024);
 
     server_.on(AsyncURIMatcher::prefix("/api/cards/"), HTTP_DELETE, [this](AsyncWebServerRequest* req) {
         if (!checkToken(req)) {
@@ -413,12 +452,20 @@ void WebApi::setupRoutes() {
 
         bool ok = false;
         uint16_t remaining = 0;
-        if (cards_ != nullptr && xSemaphoreTake(io_mutex_, portMAX_DELAY) == pdTRUE) {
+        if (cards_ != nullptr) {
+            if (xSemaphoreTake(io_mutex_, pdMS_TO_TICKS(50)) != pdTRUE) {
+                sendError(req, 503, "busy", "storage busy");
+                return;
+            }
             ok = cards_->remove(uid);
             remaining = (uint16_t)cards_->list().size();
             xSemaphoreGive(io_mutex_);
         }
-        if (ok) logAndPush("card_removed", "web", uid_hex.c_str());
+        if (!ok) {
+            sendError(req, 404, "not_found", "no such card");
+            return;
+        }
+        logAndPush("card_removed", "web", uid_hex.c_str());
 
         char buf[32];
         snprintf(buf, sizeof(buf), "{\"cards\":%u}", (unsigned)remaining);
@@ -441,6 +488,7 @@ void WebApi::setupRoutes() {
                  if (!checkBodySize(req, 1024)) return;
 
                  Config next = config_;
+                 bool changed = false;
 
                  if (json.containsKey("exit_delay_s")) {
                      int v = json["exit_delay_s"] | -1;
@@ -449,6 +497,7 @@ void WebApi::setupRoutes() {
                          return;
                      }
                      next.exit_delay_s = (uint16_t)v;
+                     changed = true;
                  }
                  if (json.containsKey("entry_delay_s")) {
                      int v = json["entry_delay_s"] | -1;
@@ -457,6 +506,7 @@ void WebApi::setupRoutes() {
                          return;
                      }
                      next.entry_delay_s = (uint16_t)v;
+                     changed = true;
                  }
                  if (json.containsKey("trip_min_cm")) {
                      int v = json["trip_min_cm"] | -1;
@@ -465,6 +515,7 @@ void WebApi::setupRoutes() {
                          return;
                      }
                      next.trip_min_cm = (uint16_t)v;
+                     changed = true;
                  }
                  if (json.containsKey("trip_pct")) {
                      int v = json["trip_pct"] | -1;
@@ -473,6 +524,7 @@ void WebApi::setupRoutes() {
                          return;
                      }
                      next.trip_pct = (uint8_t)v;
+                     changed = true;
                  }
                  if (json.containsKey("trip_samples")) {
                      int v = json["trip_samples"] | -1;
@@ -481,6 +533,7 @@ void WebApi::setupRoutes() {
                          return;
                      }
                      next.trip_samples = (uint8_t)v;
+                     changed = true;
                  }
                  if (json.containsKey("new_pin")) {
                      const char* new_pin = json["new_pin"] | "";
@@ -496,11 +549,16 @@ void WebApi::setupRoutes() {
                          }
                      }
                      setPin(new_pin);  // never logged
+                     memset(tokens_, 0, sizeof(tokens_));
+                     next_token_slot_ = 0;
+                     changed = true;
                  }
 
-                 config_ = next;
-                 logAndPush("config_changed", "web", "");
+                 if (changed) {
+                     config_ = next;
+                     logAndPush("config_changed", "web", "");
+                 }
                  sendConfig(req);
                })
-        .setMaxContentLength(2048);
+        .setMaxContentLength(1024);
 }

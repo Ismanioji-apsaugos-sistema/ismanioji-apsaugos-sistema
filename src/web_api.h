@@ -33,13 +33,15 @@ struct WebCommand {
 };
 
 // Snapshot fields the web layer can't compute itself (state machine/sensor
-// internals living in main.cpp). Card count and uptime are cheap enough to
-// read directly from `cards_`/`millis()` at response time instead.
+// internals living in main.cpp, plus the card count so handlers never touch
+// `io_mutex_` just to read it). Uptime is cheap enough to read directly from
+// `millis()` at response time instead.
 struct WebStatus {
     State state = State::Disarmed;
     uint32_t remaining_ms = 0;
     uint16_t distance_cm = 0;
     uint16_t baseline_cm = 0;
+    uint16_t cards = 0;
     bool sensor_ok = true;
     bool learn_mode = false;
 };

@@ -229,6 +229,7 @@ void handleCardEvent(const SensorEvent& ev) {
             IoLock lock;
             ok = cards.add(uid, g_learn_label);
         }
+        Serial.printf("[NFC] uid=%s result=%s\n", ev.uid_hex, ok ? "ok" : "denied");
         if (ok) {
             logAndPush("card_added", "web", ev.uid_hex);
             feedback.cardAccepted(ev.now_ms, g_learn_label);
@@ -372,7 +373,7 @@ void loop() {
         std::vector<Effect> effects;
         switch (ev.kind) {
             case SensorEvent::kTick: {
-                if (g_learn_active && ev.now_ms >= g_learn_until_ms) g_learn_active = false;
+                if (g_learn_active && (int32_t)(ev.now_ms - g_learn_until_ms) >= 0) g_learn_active = false;
 
                 Input in{Input::Tick, Src::System, ev.now_ms, {}};
                 state_machine.handle(in, effects);
@@ -392,6 +393,10 @@ void loop() {
                 status.baseline_cm = g_baseline_cm;
                 status.sensor_ok = range_sensor.sensorOk();
                 status.learn_mode = g_learn_active;
+                {
+                    IoLock lock;
+                    status.cards = (uint16_t)cards.list().size();
+                }
                 web_api.setStatus(status);
                 break;
             }
