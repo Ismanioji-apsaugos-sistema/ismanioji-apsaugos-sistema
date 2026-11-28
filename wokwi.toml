@@ -1,6 +1,11 @@
 [wokwi]
 version = 1
-firmware = '.pio/build/esp32-s3/firmware.bin'
+# Merged image (bootloader + partition table + app), not the app-only
+# firmware.bin: handed a plain app image Wokwi substitutes its own default
+# partition table, which has no `spiffs` entry, and LittleFS then fails to
+# mount ("partition \"spiffs\" could not be found"). Built by the post-action
+# in scripts/merge_flash.py on every `pio run`.
+firmware = '.pio/build/esp32-s3/flash.bin'
 elf = '.pio/build/esp32-s3/firmware.elf'
 
 # Serial over TCP fallback
