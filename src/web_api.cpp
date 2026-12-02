@@ -183,6 +183,15 @@ State WebApi::cachedState() {
     return s.state;
 }
 
+bool WebApi::cachedSensorOk() {
+    bool ok = true;
+    if (xSemaphoreTake(status_mutex_, portMAX_DELAY) == pdTRUE) {
+        ok = status_.sensor_ok;
+        xSemaphoreGive(status_mutex_);
+    }
+    return ok;
+}
+
 String WebApi::buildStatusJson() {
     WebStatus s;
     if (xSemaphoreTake(status_mutex_, portMAX_DELAY) == pdTRUE) {
@@ -329,6 +338,11 @@ void WebApi::setupRoutes() {
     server_.on("/api/arm", HTTP_POST, [this](AsyncWebServerRequest* req) {
         if (cachedState() != State::Disarmed) {
             sendError(req, 409, "bad_state", "not disarmed");
+            return;
+        }
+        // Spec 14: arming with a faulty range sensor is refused up front.
+        if (!cachedSensorOk()) {
+            sendError(req, 409, "sensor_fault", "range sensor not reporting");
             return;
         }
         WebCommand cmd;

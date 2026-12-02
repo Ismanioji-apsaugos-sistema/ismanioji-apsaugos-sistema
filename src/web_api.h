@@ -130,6 +130,7 @@ class WebApi {
     bool checkToken(AsyncWebServerRequest* req);
     bool checkBodySize(AsyncWebServerRequest* req, size_t max_len);
     State cachedState();
+    bool cachedSensorOk();
     String newToken(uint32_t now_ms);
     void logAndPush(const char* type, const char* src, const char* detail);
 

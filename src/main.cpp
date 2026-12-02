@@ -253,6 +253,15 @@ void handleCardEvent(const SensorEvent& ev) {
     if (known) {
         Serial.printf("[NFC] uid=%s result=ok\r\n", ev.uid_hex);
         logAndPush("card_ok", "card", ev.uid_hex);
+
+        // Spec 14: with a faulty sensor, arming is refused up front (two low
+        // beeps), not 25 s later when EXIT_DELAY runs out of samples.
+        // Disarming is never blocked.
+        if (state_machine.state() == State::Disarmed && !range_sensor.sensorOk()) {
+            logAndPush("sensor_fault", "card", "arm_refused");
+            feedback.cardRejected(ev.now_ms);
+            return;
+        }
         feedback.cardAccepted(ev.now_ms, label);
 
         Input in{};
