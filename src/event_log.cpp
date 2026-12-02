@@ -79,7 +79,7 @@ uint32_t EventLog::append(const char* type, const char* src, const char* detail)
     // step and manual-test row asserts on, so a '\n' in `detail` must not be
     // able to forge a second line there either. No format change (spec 16) --
     // no current caller passes a character escapeJson() alters.
-    Serial.printf("[LOG] seq=%u t=%u type=%s src=%s detail=%s\n", (unsigned)seq, (unsigned)t, esc_type, esc_src,
+    Serial.printf("[LOG] seq=%u t=%u type=%s src=%s detail=%s\r\n", (unsigned)seq, (unsigned)t, esc_type, esc_src,
                   esc_detail);
 
     trimIfNeeded();

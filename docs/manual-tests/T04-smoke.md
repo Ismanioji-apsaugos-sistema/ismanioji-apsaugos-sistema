@@ -3,7 +3,7 @@
 Machine-readable twin: `test/scenarios/smoke.test.yaml` (same steps, cannot be
 executed on this plan — see "Environment constraints" in `PROGRESS.md`).
 
-Status: **unverified** · Firmware: default (LiDAR) build · Last updated 2026-11-28
+Status: **PASS** (2026-12-02, VS Code Wokwi on Windows) · Firmware: default (LiDAR) build · Last updated 2026-12-02
 
 ## Setup
 
@@ -42,3 +42,23 @@ Paste the serial output under a dated heading and set Status above to
 <serial output>
 ```
 -->
+
+### 2026-12-02: PASS
+VS Code Wokwi extension on Windows 11, espressif32@8.0.0. All 8 rows matched.
+Row 5 tripped at d=191 rather than 80: the trip fired while the slider was
+still moving (baseline 247, threshold max(20, 15%) = 37 cm, 3 samples), which
+is the specified behaviour. Rows 1-2 and boot lines omitted below for brevity.
+```
+[LOG] seq=3 t=25980 type=armed src=system detail=baseline=247
+[STATE] ARMED->ENTRY_DELAY src=sensor d=191
+[LOG] seq=4 t=177813 type=entry_delay src=sensor detail=d=191
+[STATE] ENTRY_DELAY->ALARM src=system
+[LOG] seq=5 t=182844 type=alarm src=system detail=
+[NFC] uid=01020304 result=ok
+[LOG] seq=6 t=215646 type=card_ok src=card detail=01020304
+[STATE] ALARM->DISARMED src=card
+[LOG] seq=7 t=215717 type=disarmed src=card detail=
+[NFC] uid=11223344 result=denied
+[LOG] seq=8 t=230625 type=card_denied src=card detail=11223344
+```
+Screenshots: docs/report-images/wokwi-*.jpg, serial-*.jpg.

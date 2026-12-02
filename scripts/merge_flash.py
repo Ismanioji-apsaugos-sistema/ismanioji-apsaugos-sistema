@@ -30,6 +30,7 @@ Import("env")  # noqa: F821 -- injected by PlatformIO's SCons environment
 import csv
 import os
 import subprocess
+import sys
 
 
 def _spiffs_region():
@@ -70,8 +71,12 @@ def _fs_image(build_dir):
         return None
 
     child = dict(os.environ, MERGE_FLASH_BUILDING_FS="1")
+    # Re-enter PlatformIO through the interpreter running this build rather
+    # than a bare `pio`: on Windows/macOS installs (pip --user, the VS Code
+    # PlatformIO extension) `pio` is usually not on PATH.
     rc = subprocess.call(
-        ["pio", "run", "-e", env.subst("$PIOENV"), "-t", "buildfs", "-s"], env=child,
+        [sys.executable, "-m", "platformio", "run", "-e", env.subst("$PIOENV"),
+         "-t", "buildfs", "-s"], env=child,
         cwd=env.subst("$PROJECT_DIR"),
     )
     if rc != 0 or not os.path.isfile(img):

@@ -8,10 +8,11 @@ and `PROGRESS.md` for task status.
 
 ## Hardware (simulated)
 
-ESP32-S3 + PN532 NFC reader (I2C) + OLED (I2C) + WS2812 light ring + buzzer +
-range sensor. The range sensor is a stand-in for a real LiDAR: either an
-HC-SR04 ultrasonic chip (`-DRANGE_SENSOR_HCSR04`, default) or a UART LiDAR
-chip, selectable in `platformio.ini`. Pin map: `diagram.json`.
+ESP32-S3 + MFRC522 RFID/NFC reader (SPI) + SSD1306 OLED (I2C) + WS2812 light
+ring + buzzer + range sensor. The range sensor is a stand-in for a real LiDAR:
+the `tf-luna-sim` UART custom chip (default), or an HC-SR04 driver when built
+with `-DRANGE_SENSOR_HCSR04` (that part is not in `diagram.json`). Pin map:
+`diagram.json`.
 
 ## First run
 
@@ -22,6 +23,28 @@ wokwi-install           # first time only, installs wokwi-cli into the shell
 
 `WOKWI_CLI_TOKEN` (VS Code extension license, not a CI token — see below)
 goes in `.envrc.local`, which is git-ignored.
+
+### Windows / macOS (no Nix)
+
+Verified on Windows 11 (2026-12-02); macOS uses the same steps.
+
+1. **PlatformIO Core**: `python -m pip install --user platformio` (or the
+   PlatformIO VS Code extension). If `pio` is not on PATH, use
+   `python -m platformio` wherever this README says `pio`.
+2. **Wokwi CLI** (only needed to compile the LiDAR chip and lint): download
+   `wokwi-cli-win-x64.exe` / `wokwi-cli-macos-arm64` / `-macos-x64` from
+   https://github.com/wokwi/wokwi-cli/releases.
+3. **Compile the custom chip** (the `.wasm` is git-ignored, so every fresh
+   clone needs this once; it downloads WASI-SDK on first use):
+   `wokwi-cli chip compile chips/tf-luna-sim.chip.c -o chips/tf-luna-sim.chip.wasm`
+4. `pio run`, then in VS Code with the Wokwi extension: F1 → "Wokwi: Start
+   Simulator".
+
+`pio test -e native` needs a host C++ compiler (`g++`/`clang++` on PATH; on
+Windows e.g. MSYS2/MinGW, on macOS the Xcode command line tools).
+
+The ESP32 platform is pinned (`espressif32@8.0.0`): 9.0.0 moved to Arduino
+core 4 / ESP-IDF 6, which no longer provides `<mbedtls/sha256.h>`.
 
 ## Build
 

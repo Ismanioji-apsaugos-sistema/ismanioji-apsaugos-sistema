@@ -229,7 +229,7 @@ void handleCardEvent(const SensorEvent& ev) {
             IoLock lock;
             ok = cards.add(uid, g_learn_label);
         }
-        Serial.printf("[NFC] uid=%s result=%s\n", ev.uid_hex, ok ? "ok" : "denied");
+        Serial.printf("[NFC] uid=%s result=%s\r\n", ev.uid_hex, ok ? "ok" : "denied");
         if (ok) {
             logAndPush("card_added", "web", ev.uid_hex);
             feedback.cardAccepted(ev.now_ms, g_learn_label);
@@ -247,7 +247,7 @@ void handleCardEvent(const SensorEvent& ev) {
     }
 
     if (known) {
-        Serial.printf("[NFC] uid=%s result=ok\n", ev.uid_hex);
+        Serial.printf("[NFC] uid=%s result=ok\r\n", ev.uid_hex);
         logAndPush("card_ok", "card", ev.uid_hex);
         feedback.cardAccepted(ev.now_ms, label);
 
@@ -259,7 +259,7 @@ void handleCardEvent(const SensorEvent& ev) {
         state_machine.handle(in, effects);
         applyEffects(effects, ev.now_ms);
     } else {
-        Serial.printf("[NFC] uid=%s result=denied\n", ev.uid_hex);
+        Serial.printf("[NFC] uid=%s result=denied\r\n", ev.uid_hex);
         logAndPush("card_denied", "card", ev.uid_hex);
         feedback.cardRejected(ev.now_ms);
     }
@@ -319,7 +319,7 @@ void handleDebugLine(const String& line) {
             ok = parseHexUid(hex.c_str(), uid) && cards.add(uid, label.c_str());
         }
         if (ok) logAndPush("card_added", "system", hex.c_str());
-        Serial.printf("[DEBUG] addcard uid=%s ok=%d\n", hex.c_str(), ok);
+        Serial.printf("[DEBUG] addcard uid=%s ok=%d\r\n", hex.c_str(), ok);
     } else if (line.startsWith("!removecard ")) {
         String hex = line.substring(12);
         Uid uid;
@@ -329,7 +329,7 @@ void handleDebugLine(const String& line) {
             ok = parseHexUid(hex.c_str(), uid) && cards.remove(uid);
         }
         if (ok) logAndPush("card_removed", "system", hex.c_str());
-        Serial.printf("[DEBUG] removecard uid=%s ok=%d\n", hex.c_str(), ok);
+        Serial.printf("[DEBUG] removecard uid=%s ok=%d\r\n", hex.c_str(), ok);
     } else if (line.startsWith("!floodlog")) {
         // Exercises the 500-entry ring trim (docs/spec/08-event-log.md).
         // "config_changed" is the closest fit in spec 08's type list for a
@@ -344,14 +344,14 @@ void handleDebugLine(const String& line) {
             IoLock lock;
             count = event_log.count();
         }
-        Serial.printf("[DEBUG] floodlog done count=%u\n", (unsigned)count);
+        Serial.printf("[DEBUG] floodlog done count=%u\r\n", (unsigned)count);
     } else if (line == "!logstat") {
         uint32_t count;
         {
             IoLock lock;
             count = event_log.count();
         }
-        Serial.printf("[DEBUG] logstat count=%u\n", (unsigned)count);
+        Serial.printf("[DEBUG] logstat count=%u\r\n", (unsigned)count);
     } else if (line == "!clearlog") {
         {
             IoLock lock;
@@ -381,7 +381,7 @@ void setup() {
     if (WiFi.waitForConnectResult() == WL_CONNECTED) {
         strncpy(g_ip, WiFi.localIP().toString().c_str(), sizeof(g_ip) - 1);
     }
-    Serial.printf("[BOOT] alarm v0.1 ip=%s\n", g_ip);
+    Serial.printf("[BOOT] alarm v0.1 ip=%s\r\n", g_ip);
 
     web_api.begin(&cards, &event_log, io_mutex, g_ip);
     logAndPush("boot", "system", g_ip);

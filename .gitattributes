@@ -1,0 +1,5 @@
+# Shell scripts must keep LF even on Windows checkouts (core.autocrlf=true),
+# or bash fails on the trailing \r. Python build scripts likewise.
+*.sh   text eol=lf
+*.py   text eol=lf
+.envrc text eol=lf
