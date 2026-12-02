@@ -152,8 +152,16 @@ void StateMachine::handleRange(const Input& in, std::vector<Effect>& out) {
 }
 
 void StateMachine::handleFault(const Input& in, std::vector<Effect>& out) {
-    // Only meaningful while ARMED: EXIT_DELAY's refusal path is already
-    // covered by "fewer than 5 valid samples" in tryFinishExitDelay.
+    // The sensor reports a fault only once, so a fault late in EXIT_DELAY --
+    // after BASELINE_MIN_SAMPLES valid samples were already collected -- must
+    // not be ignored, or the system arms on a dead sensor and can never trip.
+    // Discard the baseline instead: arming then needs enough fresh samples
+    // after the sensor recovers, or tryFinishExitDelay refuses it after grace.
+    if (state_ == State::ExitDelay) {
+        baseline_count_ = 0;
+        baseline_next_ = 0;
+        return;
+    }
     if (state_ != State::Armed) return;
     trip_streak_ = 0;
 

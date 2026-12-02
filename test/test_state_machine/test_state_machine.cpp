@@ -625,6 +625,38 @@ void test_fault_input_ignored_when_not_armed() {
     TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
 }
 
+// A fault after enough baseline samples were collected must still block
+// arming: the one-shot fault event is the only signal the sensor sends.
+void test_exit_delay_fault_after_baseline_refuses_arming() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    sm.handle(mkArm(Src::Card, 0), out);
+    for (int i = 0; i < BASELINE_SAMPLES; i++) sm.handle(mkRange(100 + i, 200), out);
+    sm.handle(mkFault(15000), out);
+    TEST_ASSERT_TRUE(out.empty());
+    TEST_ASSERT_EQUAL((int)State::ExitDelay, (int)sm.state());
+
+    // Sensor stays dead: no fresh samples, so arming is refused after grace.
+    sm.handle(mkTick(26000), out);
+    TEST_ASSERT_EQUAL(2, (int)out.size());
+    TEST_ASSERT_EQUAL((int)Effect::LogType::SensorFault, (int)out[0].log_type);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)out[1].to_state);
+    TEST_ASSERT_EQUAL((int)State::Disarmed, (int)sm.state());
+}
+
+// Recovery after the fault: enough fresh samples still arm, on the new baseline.
+void test_exit_delay_fault_then_recovery_arms_on_fresh_baseline() {
+    StateMachine sm;
+    std::vector<Effect> out;
+    sm.handle(mkArm(Src::Card, 0), out);
+    for (int i = 0; i < BASELINE_SAMPLES; i++) sm.handle(mkRange(100 + i, 200), out);
+    sm.handle(mkFault(10000), out);
+    for (int i = 0; i < 5; i++) sm.handle(mkRange(12000 + i, 300), out);
+    sm.handle(mkTick((uint32_t)EXIT_DELAY_S * 1000), out);
+    TEST_ASSERT_EQUAL((int)State::Armed, (int)sm.state());
+    TEST_ASSERT_EQUAL(300, (int)out[0].baseline_cm);
+}
+
 // --- A11's real trigger: `fault=1` on the chip drives a stream of
 // `valid=false` Range samples, not a dedicated Fault input, while in
 // EXIT_DELAY (finding 4). ---
@@ -879,6 +911,8 @@ int main() {
     RUN_TEST(test_exit_delay_no_valid_samples_refuses_arming_with_sensor_fault);
     RUN_TEST(test_armed_fault_input_transitions_to_entry_delay);
     RUN_TEST(test_fault_input_ignored_when_not_armed);
+    RUN_TEST(test_exit_delay_fault_after_baseline_refuses_arming);
+    RUN_TEST(test_exit_delay_fault_then_recovery_arms_on_fresh_baseline);
     RUN_TEST(test_exit_delay_only_invalid_samples_refuses_arming_with_sensor_fault);
     RUN_TEST(test_exit_delay_invalid_samples_never_pad_baseline_count);
 
