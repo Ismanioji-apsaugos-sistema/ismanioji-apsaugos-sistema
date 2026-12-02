@@ -85,6 +85,8 @@ Update after every task or review. Keep entries short. Status: `todo` | `doing` 
 ` staircased in the Wokwi VS Code terminal. Line text unchanged.
 - 2026-12-02: `T04-smoke.md` **PASS** in the VS Code Wokwi simulator on Windows (all 8 rows). Screenshots for the report in `docs/report-images/`.
 
+- 2026-12-02: Fixes 7ad3f79 (fault late in EXIT_DELAY), c30024b (learn mode ends on leaving DISARMED), e896f7b (arming refused at once on sensor fault): verified by hand in the VS Code sim (**PASS**). Unit tests 46/46 (built with MSVC; no gcc on this machine).
+
 ## Blockers / open questions
 - 2026-11-28 (T02): `test/scenarios/lidar.test.yaml` cannot be run here — `wokwi-cli . --scenario ...` dies with `API Error: Unauthorized` because `WOKWI_CLI_TOKEN` in `.envrc.local` is the 499-char VS Code license, not a `wok_...` CI token (free plan has no CI token). The scenario's step keys *are* validated locally (the CLI validates YAML before connecting: `set-control` takes `part-id` / `name` / `value`), but the asserted serial lines are unverified. Verification path on the free plan: run the sim in the VS Code Wokwi extension and watch the serial monitor.
 
