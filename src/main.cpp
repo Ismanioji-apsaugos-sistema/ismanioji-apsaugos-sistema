@@ -167,6 +167,10 @@ void applyEffects(const std::vector<Effect>& effects, uint32_t now_ms) {
     for (const Effect& e : effects) {
         switch (e.kind) {
             case Effect::SetState: {
+                // Learn mode is DISARMED-only. Without this, starting learn and
+                // then arming (from the web) left it running, and the next card
+                // tap was enrolled instead of disarming the system.
+                if (e.to_state != State::Disarmed) g_learn_active = false;
                 Serial.printf("[STATE] %s->%s src=%s", stateName(e.from_state),
                               stateName(e.to_state), srcName(e.src));
                 char detail[24] = "";
